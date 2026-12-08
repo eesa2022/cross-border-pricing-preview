@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f2a2e">
+<title>布艺算料核价与跨境选品</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f766e'/%3E%3Cpath d='M8 22h16M8 16h10M8 10h16' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"></span>
+    <div>
+      <h1>布艺算料核价</h1>
+      <p>排料 · 成本 · 含税报价 · 跨境利润</p>
+    </div>
+  </div>
+  <label class="scheme">
+    <span>方案</span>
+    <input data-k="name" type="text" placeholder="给这个方案起个名字">
+  </label>
+  <nav class="actions">
+    <button class="btn" data-act="library">方案库</button>
+    <button class="btn" data-act="save">保存</button>
+    <button class="btn" data-act="new">新建</button>
+    <span class="sep"></span>
+    <button class="btn" data-act="xlsx">导出 Excel</button>
+    <div class="menu">
+      <button class="btn primary" data-act="menu-print">打印 / PDF ▾</button>
+      <div class="menu-list" hidden>
+        <button data-act="print-quote">对外报价单</button>
+        <button data-act="print-cost">内部成本核算表</button>
+      </div>
+    </div>
+  </nav>
+</header>
+
+<nav class="jump" aria-label="模块导航">
+  <a href="#m1">01 款式</a><a href="#m2">02 裁片排料</a><a href="#m3">03 辅料</a><a href="#m4">04 工序</a><a href="#aside" data-tab="price">05 核价</a><a href="#aside" data-tab="market">06 跨境</a>
+</nav>
+
+<div class="layout">
+<main class="left">
+
+  <!-- 模块 01 -->
+  <section class="card" id="m1">
+    <header class="card-h">
+      <span class="tag">01</span>
+      <h2>款式与结构</h2>
+      <p class="muted">选款式、填成品尺寸，裁片自动生成；改尺寸时模板裁片同步更新，手改过的裁片保留不动。</p>
+    </header>
+    <div class="types" id="types"></div>
+    <div class="params" id="params"></div>
+    <div class="row-inline">
+      <label class="f"><span>默认单边缝份</span><span class="in"><input data-k="product.seam" type="number" step="0.1" min="0"><i>cm</i></span></label>
+      <label class="check"><input data-k="product.rotate" type="checkbox"> 默认允许 90° 旋转 <em class="muted">（纯色布开；印花、条纹、倒顺毛关）</em></label>
+    </div>
+  </section>
+
+  <!-- 模块 02 -->
+  <section class="card" id="m2">
+    <header class="card-h">
+      <span class="tag">02</span>
+      <h2>面料、裁片与排料</h2>
+      <p class="muted">下料尺寸 = 净尺寸 + 2 × 缝份，再按缩水率放大。超出门幅的裁片自动拆片拼接。</p>
+    </header>
+
+    <h3 class="sub">面料组</h3>
+    <div id="fabrics" class="fabrics"></div>
+    <div class="row-inline">
+      <select id="fabricLib" class="sel"><option value="">+ 从面料参考库添加…</option></select>
+      <button class="btn ghost" data-act="add-fabric">+ 自定义面料</button>
+    </div>
+
+    <h3 class="sub">裁片清单 <span class="muted" data-o="pieceCount"></span></h3>
+    <div class="table-wrap">
+      <table class="grid" id="pieces">
+        <thead><tr>
+          <th>名称</th><th>面料</th><th class="r">经向长</th><th class="r">纬向宽</th><th class="r">缝份</th><th class="r">数量</th><th>可旋转</th><th class="r">下料尺寸</th><th></th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="row-inline">
+      <button class="btn ghost" data-act="add-piece">+ 添加自定义裁片</button>
+      <span class="muted small">经向 = 沿布卷长度方向，纬向 = 横跨门幅方向。</span>
+    </div>
+
+    <h3 class="sub">排料结果</h3>
+    <div class="pack-bar">
+      <div class="tabs" id="packTabs"></div>
+      <label class="f inline"><span>同床件数</span><span class="in"><input data-k="nest" type="number" min="1" max="30" step="1"><i>件</i></span></label>
+    </div>
+    <div class="stats" id="packStats"></div>
+    <div class="svg-wrap" id="packSvg"></div>
+    <div id="packNotes"></div>
+  </section>
+
+  <!-- 模块 03 -->
+  <section class="card" id="m3">
+    <header class="card-h">
+      <span class="tag">03</span>
+      <h2>辅料</h2>
+      <p class="muted">标“随尺寸”的辅料，用量按成品尺寸自动算（米数加 5% 余量）；取消勾选即可手填。</p>
+      <span class="total" data-o="accTotal"></span>
+    </header>
+    <div class="table-wrap">
+      <table class="grid" id="accs">
+        <thead><tr>
+          <th>启用</th><th>辅料</th><th>规格</th><th class="r">单价</th><th>单位</th><th class="r">单件用量</th><th class="r">单位克重</th><th class="r">小计</th><th></th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="row-inline">
+      <button class="btn ghost" data-act="add-acc">+ 自定义辅料</button>
+      <span class="chips" id="accLib"></span>
+    </div>
+  </section>
+
+  <!-- 模块 04 -->
+  <section class="card" id="m4">
+    <header class="card-h">
+      <span class="tag">04</span>
+      <h2>加工费与人工</h2>
+      <p class="muted">按件、按裁片数、按工时、按部位，或总额按订单量分摊。</p>
+      <span class="total" data-o="procTotal"></span>
+    </header>
+    <div class="row-inline">
+      <label class="f inline"><span>订单数量</span><span class="in"><input data-k="pricing.orderQty" type="number" min="1" step="1"><i>件</i></span></label>
+      <label class="check"><input data-k="ui.hideOff" type="checkbox"> 隐藏未启用工序</label>
+    </div>
+    <div class="table-wrap">
+      <table class="grid" id="procs">
+        <thead><tr>
+          <th>启用</th><th>阶段</th><th>工序 / 费用</th><th>计价方式</th><th class="r">费率</th><th class="r">数量</th><th>说明</th><th class="r">单件</th><th></th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="row-inline"><button class="btn ghost" data-act="add-proc">+ 添加工序 / 费用</button></div>
+  </section>
+</main>
+
+<aside class="right" id="aside">
+  <div class="aside-tabs" role="tablist">
+    <button role="tab" data-tab="price" class="on">05 核价看板</button>
+    <button role="tab" data-tab="market">06 跨境选品</button>
+  </div>
+
+  <!-- 模块 05 -->
+  <div class="pane" data-pane="price">
+    <div class="hero">
+      <div>
+        <div class="muted small">出厂总成本（含损耗）</div>
+        <div class="big" data-o="cost"></div>
+        <div class="muted small"><span data-o="costUsd"></span> · 单件净重 <span data-o="weight"></span></div>
+      </div>
+      <div class="share" id="shareBar"></div>
+    </div>
+
+    <dl class="ledger">
+      <div id="fabricLines"></div>
+      <div><dt>辅料</dt><dd data-o="accCost"></dd></div>
+      <div><dt>加工与人工</dt><dd data-o="procCost"></dd></div>
+      <div class="sum"><dt>基础成本</dt><dd data-o="base"></dd></div>
+      <div class="ctl">
+        <dt>损耗
+          <span class="in sm"><input data-k="pricing.wasteRate" type="number" step="0.5" min="0"><i>%</i></span>
+          <select data-k="pricing.wasteScope" class="sel sm"><option value="material">仅面料+辅料</option><option value="all">全部基础成本</option></select>
+        </dt>
+        <dd data-o="waste"></dd>
+      </div>
+      <div class="sum strong"><dt>出厂总成本</dt><dd data-o="cost2"></dd></div>
+      <div class="ctl">
+        <dt>利润
+          <span class="seg" data-seg="pricing.profitMode">
+            <button data-v="markup">成本加成%</button><button data-v="margin">售价毛利%</button><button data-v="fixed">固定元</button>
+          </span>
+          <span class="in sm"><input data-k="pricing.profitValue" type="number" step="0.5"><i data-o="profitUnit"></i></span>
+        </dt>
+        <dd data-o="profit"></dd>
+      </div>
+      <div class="sum"><dt>未税利润价 <em class="muted" data-o="marginNote"></em></dt><dd data-o="untaxed"></dd></div>
+      <div class="ctl">
+        <dt>单件运费 <em class="muted">（国内送仓/送货分摊）</em>
+          <span class="in sm"><input data-k="pricing.freight" type="number" step="0.1" min="0"><i>元</i></span>
+        </dt>
+        <dd></dd>
+      </div>
+    </dl>
+
+    <div class="quotes">
+      <div class="q">
+        <div class="q-h"><span data-o="plainLabel"></span></div>
+        <div class="q-v" data-o="plain"></div>
+        <div class="q-u" data-o="plainUsd"></div>
+        <div class="q-f" data-o="plainF"></div>
+      </div>
+      <div class="q alt">
+        <div class="q-h"><span data-o="vatLabel"></span></div>
+        <div class="q-v" data-o="vat"></div>
+        <div class="q-u" data-o="vatUsd"></div>
+        <div class="q-f" data-o="vatF"></div>
+      </div>
+    </div>
+
+    <details class="taxcfg">
+      <summary>税点、运费口径与汇率</summary>
+      <div class="cfg">
+        <label class="f"><span>普票税点</span><span class="in"><input data-k="pricing.plainRate" type="number" step="0.5" min="0" max="50"><i>%</i></span></label>
+        <label class="f"><span>专票/增值税点</span><span class="in"><input data-k="pricing.vatRate" type="number" step="0.5" min="0" max="50"><i>%</i></span></label>
+        <label class="f"><span>计税口径</span>
+          <select data-k="pricing.taxMode" class="sel"><option value="multiply">乘法加点（默认）</option><option value="divide">除法倒扣</option></select></label>
+        <label class="check"><input data-k="pricing.freightInVat" type="checkbox"> 运费计入增值税税基</label>
+        <label class="f"><span>汇率 RMB / USD</span><span class="in"><input data-k="pricing.usdRate" type="number" step="0.01" min="0.1"><i>¥</i></span></label>
+        <button class="btn ghost sm" data-act="fx">获取实时汇率</button>
+        <span class="muted small" data-o="fxNote"></span>
+      </div>
+      <p class="note">
+        <b>乘法加点</b>：含税价 = 未税价 × (1 + 税点)。增值税按不含税价计征，这是标准算法，默认用它。<br>
+        <b>除法倒扣</b>：含税价 = 未税价 ÷ (1 − 税点)。开票费按票面金额收取时用，保证扣点后到手等于未税价，结果略高。<br>
+        <b>运费计入税基</b>：运费和货款一起开票时勾选（默认）；运费单独结算、不开票时取消。<br>
+        税点只是开票加价比例，请按实际开票成本填写。“10%” 是本方案的默认加点，法定货物增值税率为 13%。
+      </p>
+    </details>
+  </div>
+
+  <!-- 模块 06 -->
+  <div class="pane" data-pane="market" hidden>
+    <div class="mk-in">
+      <label class="f wide"><span>竞品 / 目标商品链接</span><input data-k="market.url" type="url" placeholder="Amazon / Temu / TikTok Shop / AliExpress / SHEIN 链接"></label>
+      <div class="muted small" data-o="urlInfo"></div>
+      <label class="f"><span>平台与站点</span><select data-k="market.platform" class="sel" id="platformSel"></select></label>
+      <label class="f"><span data-o="priceLabel">计划售价</span><span class="in"><input data-k="market.price" type="number" step="0.01" min="0"><i>$</i></span></label>
+      <label class="f wide"><span>竞品售价（多个用逗号分隔）</span><input data-k="market.competitors" type="text" placeholder="如 29.99, 34.99, 42.00"></label>
+      <label class="f"><span>头部竞品评论数</span><input data-k="market.topReviews" type="number" min="0" placeholder="选填"></label>
+      <label class="f"><span>目标净利率</span><span class="in"><input data-k="market.targetMargin" type="number" step="1"><i>%</i></span></label>
+      <label class="f"><span>广告费率 ACoS</span><span class="in"><input data-k="market.adsRate" type="number" step="1" min="0"><i>%</i></span></label>
+      <label class="f"><span>采购价口径</span>
+        <select data-k="market.basis" class="sel">
+          <option value="plain">普票价（向工厂采购）</option><option value="vat">含税含运价</option><option value="untaxed">未税利润价</option><option value="cost">出厂总成本（自产自销）</option>
+        </select></label>
+      <fieldset class="pack">
+        <legend>包装后尺寸与重量</legend>
+        <span class="in"><input data-k="market.packL" type="number" min="0"><i>长</i></span>
+        <span class="in"><input data-k="market.packW" type="number" min="0"><i>宽</i></span>
+        <span class="in"><input data-k="market.packH" type="number" min="0"><i>高 cm</i></span>
+        <span class="in"><input data-k="market.packG" type="number" min="0"><i>包材 g</i></span>
+      </fieldset>
+      <fieldset class="diff">
+        <legend>差异化改良点（计入评分）</legend>
+        <label class="check"><input data-k="market.diff.structure" type="checkbox"> 结构/尺寸有改进</label>
+        <label class="check"><input data-k="market.diff.bundle" type="checkbox"> 套装或配件组合</label>
+        <label class="check"><input data-k="market.diff.material" type="checkbox"> 材质/功能升级</label>
+        <label class="check"><input data-k="market.diff.brand" type="checkbox"> 品牌包装与说明</label>
+      </fieldset>
+      <details class="params-ov">
+        <summary>平台费率假设（粗估，可改）</summary>
+        <div id="platformParams" class="cfg"></div>
+        <label class="f"><span>尾程/履约费（留空 = 按重量粗估）</span><span class="in"><input data-k="market.fulfilOverride" type="number" step="0.01" min="0" placeholder=""><i>$</i></span></label>
+        <p class="note">默认值是按公开费率整理的粗估，平台会调价，并按类目、尺寸段和旺季变化。下单前请以卖家后台费用计算器为准，在这里改成实际数。</p>
+      </details>
+    </div>
+    <div id="marketOut"></div>
+  </div>
+</aside>
+</div>
+
+<div class="mbar" id="mbar">
+  <div><span>总成本</span><b data-o="cost"></b></div>
+  <div><span data-o="plainLabelShort"></span><b data-o="plain"></b></div>
+  <div><span data-o="vatLabelShort"></span><b data-o="vat"></b></div>
+  <button class="btn primary sm" data-act="to-aside">看板</button>
+</div>
+
+<dialog id="dlgLib">
+  <form method="dialog" class="dlg">
+    <header><h3>方案库</h3><button class="x" value="close" aria-label="关闭">×</button></header>
+    <p class="muted small">方案只保存在这台设备的浏览器里。换电脑或清理浏览器数据前，请先“导出备份”。</p>
+    <div id="libList"></div>
+    <footer>
+      <button type="button" class="btn ghost" data-act="backup">导出备份（JSON）</button>
+      <label class="btn ghost">导入备份<input type="file" accept="application/json,.json" id="importFile" hidden></label>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="dlgQuote">
+  <form method="dialog" class="dlg">
+    <header><h3>报价单信息</h3><button class="x" value="close" aria-label="关闭">×</button></header>
+    <div class="cfg">
+      <label class="f wide"><span>客户</span><input data-k="meta.customer" type="text"></label>
+      <label class="f"><span>报价单号</span><input data-k="meta.quoteNo" type="text"></label>
+      <label class="f"><span>有效期（天）</span><input data-k="meta.validDays" type="number" min="1"></label>
+      <label class="f"><span>交期</span><input data-k="meta.leadTime" type="text"></label>
+      <label class="f wide"><span>付款方式</span><input data-k="meta.payment" type="text"></label>
+      <label class="f wide"><span>备注</span><input data-k="meta.notes" type="text"></label>
+      <label class="check"><input data-k="meta.showUsd" type="checkbox"> 报价单同时显示美元价</label>
+    </div>
+    <footer><button class="btn primary" value="print" data-act="do-print-quote">打印 / 存为 PDF</button></footer>
+  </form>
+</dialog>
+
+<div id="print" aria-hidden="true"></div>
+<div id="toast" role="status"></div>
+
+<script src="js/util.js"></script>
+<script src="js/templates.js"></script>
+<script src="js/packer.js"></script>
+<script src="js/pricing.js"></script>
+<script src="js/market.js"></script>
+<script src="js/xlsx.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
