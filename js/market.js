@@ -59,9 +59,10 @@
     const P = Object.assign({}, base, (M.params && M.params[M.platform]) || {});
     const fx = cost.fx;
 
-    const packG = pos(M.packG);
-    const actualKg = (ctx.productG + packG) / 1000;
-    const volKg = (pos(M.packL) * pos(M.packW) * pos(M.packH)) / Math.max(1, pos(P.volDiv, 6000));
+    // 包装尺寸和包材重量取自模块 04
+    const pk = ctx.pack || {};
+    const actualKg = (ctx.productG + pos(pk.g)) / 1000;
+    const volKg = (pos(pk.L) * pos(pk.W) * pos(pk.H)) / Math.max(1, pos(P.volDiv, 6000));
     const chargeKg = Math.max(actualKg, volKg);
 
     const buyCny = { plain: cost.plain, vat: cost.vat, untaxed: cost.untaxed, cost: cost.cost }[M.basis] ?? cost.plain;

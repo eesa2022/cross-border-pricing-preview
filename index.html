@@ -39,7 +39,7 @@
 </header>
 
 <nav class="jump" aria-label="模块导航">
-  <a href="#m1">01 款式</a><a href="#m2">02 裁片排料</a><a href="#m3">03 辅料</a><a href="#m4">04 工序</a><a href="#aside" data-tab="price">05 核价</a><a href="#aside" data-tab="market">06 跨境</a>
+  <a href="#m1">01 款式排料</a><a href="#m2">02 辅料</a><a href="#m3">03 工序</a><a href="#m4">04 包装装箱</a><a href="#aside" data-tab="price">05 核价</a><a href="#aside" data-tab="market">06 跨境</a><a href="#m7">07 裁片清单</a><a href="#m8">08 批量识别</a>
 </nav>
 
 <div class="layout">
@@ -49,24 +49,23 @@
   <section class="card" id="m1">
     <header class="card-h">
       <span class="tag">01</span>
-      <h2>款式与结构</h2>
-      <p class="muted">选款式、填成品尺寸，裁片自动生成；改尺寸时模板裁片同步更新，手改过的裁片保留不动。</p>
+      <h2>款式、面料与排料</h2>
+      <p class="muted">选款式、填成品尺寸，裁片自动生成并实时排料。下料尺寸 = 净尺寸 + 2 × 缝份，再按缩水率放大；超出门幅的裁片自动拆片拼接。</p>
     </header>
     <div class="types" id="types"></div>
-    <div class="params" id="params"></div>
-    <div class="row-inline">
-      <label class="f"><span>默认单边缝份</span><span class="in"><input data-k="product.seam" type="number" step="0.1" min="0"><i>cm</i></span></label>
-      <label class="check"><input data-k="product.rotate" type="checkbox"> 默认允许 90° 旋转 <em class="muted">（纯色布开；印花、条纹、倒顺毛关）</em></label>
+    <div class="m1-grid">
+      <div class="m1-params">
+        <div class="params" id="params"></div>
+        <div class="row-inline">
+          <label class="f"><span>默认单边缝份</span><span class="in"><input data-k="product.seam" type="number" step="0.1" min="0"><i>cm</i></span></label>
+          <label class="check"><input data-k="product.rotate" type="checkbox"> 默认允许 90° 旋转 <em class="muted">（纯色布开；印花、条纹、倒顺毛关）</em></label>
+        </div>
+      </div>
+      <figure class="schem">
+        <div id="schemSvg"></div>
+        <figcaption data-o="schemCap"></figcaption>
+      </figure>
     </div>
-  </section>
-
-  <!-- 模块 02 -->
-  <section class="card" id="m2">
-    <header class="card-h">
-      <span class="tag">02</span>
-      <h2>面料、裁片与排料</h2>
-      <p class="muted">下料尺寸 = 净尺寸 + 2 × 缝份，再按缩水率放大。超出门幅的裁片自动拆片拼接。</p>
-    </header>
 
     <h3 class="sub">面料组</h3>
     <div id="fabrics" class="fabrics"></div>
@@ -75,21 +74,7 @@
       <button class="btn ghost" data-act="add-fabric">+ 自定义面料</button>
     </div>
 
-    <h3 class="sub">裁片清单 <span class="muted" data-o="pieceCount"></span></h3>
-    <div class="table-wrap">
-      <table class="grid" id="pieces">
-        <thead><tr>
-          <th>名称</th><th>面料</th><th class="r">经向长</th><th class="r">纬向宽</th><th class="r">缝份</th><th class="r">数量</th><th>可旋转</th><th class="r">下料尺寸</th><th></th>
-        </tr></thead>
-        <tbody></tbody>
-      </table>
-    </div>
-    <div class="row-inline">
-      <button class="btn ghost" data-act="add-piece">+ 添加自定义裁片</button>
-      <span class="muted small">经向 = 沿布卷长度方向，纬向 = 横跨门幅方向。</span>
-    </div>
-
-    <h3 class="sub">排料结果</h3>
+    <h3 class="sub">排料结果 <span class="muted">裁片的尺寸、面料、数量在 <a href="#m7">07 裁片清单</a> 里改 <span data-o="pieceCount"></span></span></h3>
     <div class="pack-bar">
       <div class="tabs" id="packTabs"></div>
       <label class="f inline"><span>同床件数</span><span class="in"><input data-k="nest" type="number" min="1" max="30" step="1"><i>件</i></span></label>
@@ -99,10 +84,10 @@
     <div id="packNotes"></div>
   </section>
 
-  <!-- 模块 03 -->
-  <section class="card" id="m3">
+  <!-- 模块 02 -->
+  <section class="card" id="m2">
     <header class="card-h">
-      <span class="tag">03</span>
+      <span class="tag">02</span>
       <h2>辅料</h2>
       <p class="muted">标“随尺寸”的辅料，用量按成品尺寸自动算（米数加 5% 余量）；取消勾选即可手填。</p>
       <span class="total" data-o="accTotal"></span>
@@ -121,16 +106,16 @@
     </div>
   </section>
 
-  <!-- 模块 04 -->
-  <section class="card" id="m4">
+  <!-- 模块 03 -->
+  <section class="card" id="m3">
     <header class="card-h">
-      <span class="tag">04</span>
+      <span class="tag">03</span>
       <h2>加工费与人工</h2>
-      <p class="muted">按件、按裁片数、按工时、按部位，或总额按订单量分摊。</p>
+      <p class="muted">按件、按裁片数、按工时、按部位，或总额按产品总数量分摊。</p>
       <span class="total" data-o="procTotal"></span>
     </header>
     <div class="row-inline">
-      <label class="f inline"><span>订单数量</span><span class="in"><input data-k="pricing.orderQty" type="number" min="1" step="1"><i>件</i></span></label>
+      <span class="muted small">“总额分摊”按 05 核价看板里的产品总数量 <b data-o="qtyTxt"></b> 件分摊。</span>
       <label class="check"><input data-k="ui.hideOff" type="checkbox"> 隐藏未启用工序</label>
     </div>
     <div class="table-wrap">
@@ -143,6 +128,63 @@
     </div>
     <div class="row-inline"><button class="btn ghost" data-act="add-proc">+ 添加工序 / 费用</button></div>
   </section>
+
+  <!-- 模块 04 -->
+  <section class="card" id="m4">
+    <header class="card-h">
+      <span class="tag">04</span>
+      <h2>包装与装箱</h2>
+      <p class="muted">单品包装尺寸决定每箱装几件，也是跨境测算的体积重依据。装箱数可按外箱尺寸自动算，也可以直接填每箱件数。</p>
+      <span class="total" data-o="packTotal"></span>
+    </header>
+    <div class="pk-grid">
+      <fieldset>
+        <legend>单品包装（袋 / 盒）</legend>
+        <label class="f wide"><span>包装方式</span><input data-k="packaging.unit.kind" type="text" placeholder="如 OPP 袋、PE 拉链袋、彩盒"></label>
+        <label class="f wide"><span>包装后尺寸 长 × 宽 × 高</span><span class="in three"><input data-k="packaging.unit.L" type="number" min="0" step="any"><input data-k="packaging.unit.W" type="number" min="0" step="any"><input data-k="packaging.unit.H" type="number" min="0" step="any"><i>cm</i></span></label>
+        <label class="f"><span>包材重量</span><span class="in"><input data-k="packaging.unit.g" type="number" min="0" step="any"><i>g</i></span></label>
+        <label class="f"><span>包材单价</span><span class="in"><input data-k="packaging.unit.price" type="number" min="0" step="any"><i>元/个</i></span></label>
+      </fieldset>
+      <fieldset>
+        <legend>外箱</legend>
+        <label class="f wide"><span>外箱外径 长 × 宽 × 高</span><span class="in three"><input data-k="packaging.carton.L" type="number" min="0" step="any"><input data-k="packaging.carton.W" type="number" min="0" step="any"><input data-k="packaging.carton.H" type="number" min="0" step="any"><i>cm</i></span></label>
+        <label class="f"><span>纸箱壁厚</span><span class="in"><input data-k="packaging.carton.wall" type="number" min="0" step="0.1"><i>cm</i></span></label>
+        <label class="f"><span>空箱重量</span><span class="in"><input data-k="packaging.carton.kg" type="number" min="0" step="any"><i>kg</i></span></label>
+        <label class="f"><span>纸箱单价</span><span class="in"><input data-k="packaging.carton.price" type="number" min="0" step="any"><i>元/个</i></span></label>
+        <label class="f"><span>单箱毛重上限</span><span class="in"><input data-k="packaging.carton.maxKg" type="number" min="0" step="any" placeholder="不限"><i>kg</i></span></label>
+        <div class="f wide"><span>每箱件数</span>
+          <div class="row-inline tight">
+            <span class="seg" data-seg="packaging.carton.mode"><button data-v="auto">按外箱尺寸自动算</button><button data-v="manual">自定义件数</button></span>
+            <span class="in sm" id="perCtnBox"><input data-k="packaging.carton.perCtn" type="number" min="1" step="1"><i>件/箱</i></span>
+          </div>
+        </div>
+      </fieldset>
+    </div>
+    <div class="row-inline"><label class="check"><input data-k="packaging.include" type="checkbox"> 包装费（包材 + 外箱分摊）计入核价</label></div>
+    <div class="stats" id="pkStats"></div>
+    <div id="pkNotes"></div>
+  </section>
+
+  <!-- 模块 07 -->
+  <section class="card" id="m7">
+    <header class="card-h">
+      <span class="tag">07</span>
+      <h2>裁片清单</h2>
+      <p class="muted">模板裁片随 01 的尺寸自动更新；手改过的裁片保留不动，可一键恢复。经向 = 沿布卷长度方向，纬向 = 横跨门幅方向。</p>
+      <span class="total" data-o="pieceTotal"></span>
+    </header>
+    <div class="table-wrap">
+      <table class="grid" id="pieces">
+        <thead><tr>
+          <th>名称</th><th>面料</th><th class="r">经向长</th><th class="r">纬向宽</th><th class="r">缝份</th><th class="r">数量</th><th>可旋转</th><th class="r">下料尺寸</th><th></th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="row-inline">
+      <button class="btn ghost" data-act="add-piece">+ 添加自定义裁片</button>
+    </div>
+  </section>
 </main>
 
 <aside class="right" id="aside">
@@ -153,6 +195,10 @@
 
   <!-- 模块 05 -->
   <div class="pane" data-pane="price">
+    <div class="qty-row">
+      <label class="f inline"><span>产品总数量</span><span class="in"><input data-k="pricing.orderQty" type="number" min="1" step="1"><i>件</i></span></label>
+      <span class="muted small" data-o="qtyInfo"></span>
+    </div>
     <div class="hero">
       <div>
         <div class="muted small">出厂总成本（含损耗）</div>
@@ -166,6 +212,7 @@
       <div id="fabricLines"></div>
       <div><dt>辅料</dt><dd data-o="accCost"></dd></div>
       <div><dt>加工与人工</dt><dd data-o="procCost"></dd></div>
+      <div><dt>包装 <em class="muted" data-o="packNote"></em></dt><dd data-o="packCost"></dd></div>
       <div class="sum"><dt>基础成本</dt><dd data-o="base"></dd></div>
       <div class="ctl">
         <dt>损耗
@@ -208,6 +255,8 @@
       </div>
     </div>
 
+    <div class="order" id="orderBox"></div>
+
     <details class="taxcfg">
       <summary>税点、运费口径与汇率</summary>
       <div class="cfg">
@@ -244,13 +293,7 @@
         <select data-k="market.basis" class="sel">
           <option value="plain">普票价（向工厂采购）</option><option value="vat">含税含运价</option><option value="untaxed">未税利润价</option><option value="cost">出厂总成本（自产自销）</option>
         </select></label>
-      <fieldset class="pack">
-        <legend>包装后尺寸与重量</legend>
-        <span class="in"><input data-k="market.packL" type="number" min="0"><i>长</i></span>
-        <span class="in"><input data-k="market.packW" type="number" min="0"><i>宽</i></span>
-        <span class="in"><input data-k="market.packH" type="number" min="0"><i>高 cm</i></span>
-        <span class="in"><input data-k="market.packG" type="number" min="0"><i>包材 g</i></span>
-      </fieldset>
+      <div class="muted small wide">包装尺寸与重量取自 <a href="#m4">04 包装</a>：<span data-o="mkPack"></span></div>
       <fieldset class="diff">
         <legend>差异化改良点（计入评分）</legend>
         <label class="check"><input data-k="market.diff.structure" type="checkbox"> 结构/尺寸有改进</label>
@@ -269,6 +312,49 @@
   </div>
 </aside>
 </div>
+
+<!-- 模块 08 -->
+<section class="card batch" id="m8">
+  <header class="card-h">
+    <span class="tag">08</span>
+    <h2>图片 / PDF 批量识别核价</h2>
+    <p class="muted">上传产品图、规格表或询价单 PDF，AI 识别出每个产品的成品尺寸和数量，再按当前方案的面料、辅料、工序、包装和税点逐个核价。识别结果可以改，改完价格自动重算。</p>
+  </header>
+  <div class="b-grid">
+    <div class="b-in">
+      <label class="drop" id="drop">
+        <input type="file" id="bFiles" multiple accept="image/*,application/pdf,.pdf" hidden>
+        <b>把图片或 PDF 拖到这里，或点击选择</b>
+        <span class="muted small">JPG / PNG / WebP / PDF，可一次选多个；也可以直接 Ctrl+V 粘贴截图</span>
+      </label>
+      <ul class="b-files" id="bFileList"></ul>
+      <div class="row-inline">
+        <button class="btn primary" data-act="b-run">开始 AI 识别</button>
+        <button class="btn ghost sm" data-act="b-clear-files">清空文件</button>
+        <span class="muted small" data-o="bStatus"></span>
+      </div>
+    </div>
+    <div class="b-side">
+      <details id="bApi">
+        <summary>AI 接口设置 <span class="badge" data-o="bApiState"></span></summary>
+        <div class="cfg">
+          <label class="f wide"><span>Claude API Key</span><input id="aiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label>
+          <label class="f wide"><span>模型</span><select id="aiModel" class="sel"></select></label>
+          <label class="f wide"><span>接口地址</span><input id="aiBase" type="url" placeholder="https://api.anthropic.com"></label>
+          <label class="check wide"><input id="aiRemember" type="checkbox"> 在这台设备上记住 Key</label>
+        </div>
+        <p class="note">Key 在 Claude Console（console.anthropic.com）的 API Keys 页面创建，按用量计费。文件只从你的浏览器直接发给接口，不经过其他服务器。
+          不勾选“记住”时，Key 只在本页打开期间有效；勾选后以明文存在本机浏览器里，公用电脑不要勾。国内网络连不上时，把“接口地址”换成你能访问的代理地址。</p>
+      </details>
+      <details id="bTextBox">
+        <summary>没有 Key？粘贴文字本地识别</summary>
+        <textarea id="bText" rows="6" placeholder="每行一个产品，例如：&#10;户外桌椅罩 180×120×74cm 500件&#10;圆桌罩 直径120 高70 300件&#10;坐垫 45*45*5cm 1000pcs&#10;收纳袋 60x45cm 2000个"></textarea>
+        <div class="row-inline"><button class="btn sm" data-act="b-parse">识别文字</button><span class="muted small">只认“数字×数字×数字”这类写法，不联网。</span></div>
+      </details>
+    </div>
+  </div>
+  <div id="bResult"></div>
+</section>
 
 <div class="mbar" id="mbar">
   <div><span>总成本</span><b data-o="cost"></b></div>
@@ -310,6 +396,9 @@
 
 <script src="js/util.js"></script>
 <script src="js/templates.js"></script>
+<script src="js/schematic.js"></script>
+<script src="js/packing.js"></script>
+<script src="js/vision.js"></script>
 <script src="js/packer.js"></script>
 <script src="js/pricing.js"></script>
 <script src="js/market.js"></script>

@@ -1,4 +1,4 @@
-/* 模块 03~05：辅料、工序、成本与税费核价
+/* 模块 02~05：辅料、工序、成本与税费核价
  * 全程保留完整精度，只在显示时四舍五入，避免逐级取整的累计误差。 */
 (function (g) {
   'use strict';
@@ -43,8 +43,8 @@
   }
 
   /* 核价主链路 */
-  function price(fabricCost, accCost, procCost, P) {
-    const base = fabricCost + accCost + procCost;
+  function price(fabricCost, accCost, procCost, packCost, P) {
+    const base = fabricCost + accCost + procCost + packCost;
     const wasteBase = P.wasteScope === 'material' ? fabricCost + accCost : base;
     const waste = wasteBase * pos(P.wasteRate) / 100;
     const cost = base + waste;
@@ -64,7 +64,7 @@
 
     const fx = pos(P.usdRate, 7.1) || 7.1;
     return {
-      fabricCost, accCost, procCost, base, wasteBase, waste, cost, profit, untaxed, plain, vat,
+      fabricCost, accCost, procCost, packCost, base, wasteBase, waste, cost, profit, untaxed, plain, vat,
       marginOnPrice: untaxed > 0 ? profit / untaxed : 0,
       markupOnCost: cost > 0 ? profit / cost : 0,
       plainTax: plain - untaxed,

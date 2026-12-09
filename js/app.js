@@ -3,6 +3,7 @@
   'use strict';
   const { num, pos, r2, fmt, cny, usd, pct, cm, uid, esc, $, $$, debounce, clone, getPath, setPath, store } = window.U;
   const T = window.Templates, PK = window.Packer, PR = window.Pricing, MK = window.Market;
+  const PG = window.Packing, SC = window.Schematic, VI = window.Vision;
 
   const KEY_CUR = 'cbp2.current', KEY_LIB = 'cbp2.schemes';
   const COLORS = ['#0f766e', '#7c3aed', '#c2410c', '#0369a1', '#be185d', '#4d7c0f', '#a16207', '#475569'];
@@ -11,6 +12,13 @@
   /* ---------------- 默认方案 ---------------- */
   function fabricFrom(lib, id) {
     return { id: id || uid('f'), name: lib.name, width: lib.width, price: lib.price, gsm: lib.gsm, selvedge: 2, shrinkL: 0, shrinkW: 0, endLoss: 0 };
+  }
+  function defaultPackaging() {
+    return {
+      include: true,
+      unit: { kind: 'OPP 自封袋', L: 38, W: 28, H: 10, g: 150, price: 0.35 },
+      carton: { L: 60, W: 40, H: 42, wall: 0.5, kg: 0.9, price: 6.5, maxKg: 25, mode: 'auto', perCtn: 8 },
+    };
   }
   function defaults() {
     const st = {
@@ -34,7 +42,6 @@
         { id: uid('p'), on: false, cat: '特种工艺', name: '印花 / 刺绣 / Logo', mode: 'unit', rate: 1.5, qty: 0, note: '丝印、热转印、烫标' },
         { id: uid('p'), on: true, cat: '后道', name: '剪线 / 质检 / 整烫', mode: 'unit', rate: 0.8, qty: 0, note: '' },
         { id: uid('p'), on: true, cat: '后道', name: '折叠包装 / 贴标', mode: 'unit', rate: 0.6, qty: 0, note: '贴 FNSKU / 条码' },
-        { id: uid('p'), on: true, cat: '包材', name: '包装材料', mode: 'unit', rate: 1.2, qty: 0, note: 'OPP 袋、外箱分摊' },
         { id: uid('p'), on: false, cat: '前期', name: '开版 / 模具', mode: 'amort', rate: 600, qty: 0, note: '刀模、制版，按订单量分摊' },
       ],
       pricing: {
@@ -43,9 +50,10 @@
       },
       market: {
         url: '', platform: 'amazon_us', price: 39.99, competitors: '32.99, 36.99, 45.99', topReviews: '',
-        targetMargin: 20, adsRate: 12, basis: 'plain', packL: 38, packW: 28, packH: 10, packG: 150,
+        targetMargin: 20, adsRate: 12, basis: 'plain',
         fulfilOverride: '', diff: {}, params: {},
       },
+      packaging: defaultPackaging(),
       meta: { customer: '', quoteNo: '', validDays: 30, leadTime: '确认订单后 25 天', payment: '30% 定金，70% 出货前付清', notes: '', showUsd: true },
       ui: { hideOff: false, packTab: 'main', tab: 'price' },
     };
@@ -64,6 +72,15 @@
     st.market.diff = Object.assign({}, (s.market && s.market.diff) || {});
     st.market.params = Object.assign({}, (s.market && s.market.params) || {});
     if (!Array.isArray(st.fabrics) || !st.fabrics.length) st.fabrics = d.fabrics;
+    const pk = s.packaging || {};
+    st.packaging = { include: pk.include != null ? pk.include : true, unit: Object.assign({}, d.packaging.unit, pk.unit || {}), carton: Object.assign({}, d.packaging.carton, pk.carton || {}) };
+    if (!s.packaging && s.v) {
+      // 旧方案：包装尺寸原来填在跨境模块里；包材费原来记在工序“包装材料”里，为免重复默认不计入
+      const m = s.market || {};
+      ['L', 'W', 'H'].forEach((k) => { if (m['pack' + k] != null) st.packaging.unit[k] = m['pack' + k]; });
+      if (m.packG != null) st.packaging.unit.g = m.packG;
+      if ((s.processes || []).some((x) => x.on && /包装材料|包材/.test(x.name + x.cat))) st.packaging.include = false;
+    }
     return st;
   }
 
@@ -101,29 +118,42 @@
   }
 
   /* ---------------- 计算 ---------------- */
-  function compute() {
-    const gen = T.generate(S.product.type, S.product.params[S.product.type]);
-    S.hints = gen.hints;
-    const fabrics = S.fabrics.map((f) => {
-      const pcs = S.pieces.filter((p) => p.fabric === f.id);
-      const pack = PK.packFabric(f, pcs, S.nest);
-      const hints = PK.widthHints(f, pcs, S.nest, pack);
+  /* 纯计算：给定方案 st 返回全部结果（批量核价也用它） */
+  function calc(st, withMarket = true) {
+    const gen = T.generate(st.product.type, st.product.params[st.product.type]);
+    st.hints = gen.hints;
+    const fabrics = st.fabrics.map((f) => {
+      const pcs = st.pieces.filter((p) => p.fabric === f.id);
+      const pack = PK.packFabric(f, pcs, st.nest);
+      const hints = PK.widthHints(f, pcs, st.nest, pack);
       const weightG = (pack.netArea / 10000) * pos(f.gsm);
       return { id: f.id, name: f.name, price: pos(f.price), pack, hints, cost: pack.perUnitM * pos(f.price), weightG, pieces: pcs.length };
     });
     const fabricCost = fabrics.reduce((s, f) => s + f.cost, 0);
-    const accRows = PR.accessoryRows(S.accessories, S.hints);
+    const accRows = PR.accessoryRows(st.accessories, st.hints);
     const accCost = accRows.reduce((s, a) => s + a.sub, 0);
     const accWeight = accRows.reduce((s, a) => s + a.weight * a.usage, 0);
     const panels = fabrics.reduce((s, f) => s + f.pack.panelsPerSet, 0);
-    const procRows = PR.processRows(S.processes, { panels, orderQty: S.pricing.orderQty });
+    const procRows = PR.processRows(st.processes, { panels, orderQty: st.pricing.orderQty });
     const procCost = procRows.reduce((s, p) => s + p.sub, 0);
-    const cost = PR.price(fabricCost, accCost, procCost, S.pricing);
     const productG = fabrics.reduce((s, f) => s + f.weightG, 0) + accWeight;
-    R = { fabrics, accRows, procRows, cost, productG, panels };
-    R.market = MK.analyze(S.market, cost, { productG });
-    R.suggest = MK.suggestions(S, R, R.market);
+    const pkg = PG.analyze(st.packaging, productG, st.pricing.orderQty);
+    const packCost = st.packaging.include ? pkg.perUnitCost : 0;
+    const cost = PR.price(fabricCost, accCost, procCost, packCost, st.pricing);
+    const qty = pkg.qty;
+    const order = {
+      qty, cost: cost.cost * qty, untaxed: cost.untaxed * qty, plain: cost.plain * qty, vat: cost.vat * qty,
+      profit: cost.profit * qty, fabricM: fabrics.reduce((s, f) => s + f.pack.perUnitM, 0) * qty,
+    };
+    const r = { fabrics, accRows, procRows, cost, productG, panels, pkg, order };
+    if (withMarket) {
+      const u = st.packaging.unit;
+      r.market = MK.analyze(st.market, cost, { productG, pack: { L: u.L, W: u.W, H: u.H, g: u.g } });
+      r.suggest = MK.suggestions(st, r, r.market);
+    }
+    return r;
   }
+  function compute() { R = calc(S); }
 
   /* ---------------- 输出渲染 ---------------- */
   function out(key, html) {
@@ -132,7 +162,9 @@
 
   function renderOutputs() {
     const c = R.cost, P = S.pricing;
-    out('pieceCount', `· ${S.pieces.length} 种，每件下料 ${R.panels} 片`);
+    out('pieceCount', `· 共 ${S.pieces.length} 种，每件下料 ${R.panels} 片`);
+    out('pieceTotal', `${S.pieces.length} 种 · 每件 ${R.panels} 片`);
+    out('qtyTxt', String(R.pkg.qty));
     out('panels', String(R.panels));
     out('accTotal', '合计 ' + cny(c.accCost));
     out('procTotal', '合计 ' + cny(c.procCost));
@@ -162,6 +194,8 @@
 
     renderFabricOutputs();
     renderPack();
+    renderSchematic();
+    renderPackaging();
 
     // 核价看板
     out('cost', cny(c.cost));
@@ -170,6 +204,8 @@
     out('weight', `${Math.round(R.productG)} g`);
     out('accCost', cny(c.accCost));
     out('procCost', cny(c.procCost));
+    out('packCost', S.packaging.include ? cny(c.packCost) : '<span class="muted">未计入</span>');
+    out('packNote', R.pkg.perCtn > 0 ? `包材 + 外箱 ÷ ${R.pkg.perCtn} 件` : '');
     out('base', cny(c.base));
     out('waste', '+' + cny(c.waste));
     out('profit', Number.isFinite(c.profit) ? '+' + cny(c.profit) : '<span class="neg">毛利率需小于 95%</span>');
@@ -192,13 +228,64 @@
       `<div><dt>面料 · ${esc(f.name)} <em class="muted">${fmt(f.pack.perUnitM, 2)} 米 × ${cny(f.price)}</em></dt><dd>${cny(f.cost)}</dd></div>`).join('') ||
       '<div><dt>面料</dt><dd>¥0.00</dd></div>';
 
-    const parts = [['面料', c.fabricCost, '#0f766e'], ['辅料', c.accCost, '#7c3aed'], ['工序', c.procCost, '#c2410c'], ['损耗', c.waste, '#94a3b8']];
+    const parts = [['面料', c.fabricCost, '#0f766e'], ['辅料', c.accCost, '#7c3aed'], ['工序', c.procCost, '#c2410c'], ['包装', c.packCost, '#0369a1'], ['损耗', c.waste, '#94a3b8']].filter((p) => p[1] > 0 || p[0] !== '包装');
     const tot = c.cost || 1;
     $('#shareBar').innerHTML = `<div class="bar">${parts.map((p) => `<i style="width:${(p[1] / tot) * 100}%;background:${p[2]}"></i>`).join('')}</div>` +
       `<ul>${parts.map((p) => `<li><b style="background:${p[2]}"></b>${p[0]} ${pct(p[1] / tot, 0)}</li>`).join('')}</ul>`;
 
+    renderOrder();
     renderMarket();
     document.title = (S.name ? S.name + ' · ' : '') + '布艺算料核价';
+  }
+
+  function renderSchematic() {
+    const type = S.product.type, p = S.product.params[type];
+    $('#schemSvg').innerHTML = SC.render(type, p);
+    out('schemCap', esc(SC.caption(type, p, T.TYPES[type].name)));
+  }
+
+  function renderPackaging() {
+    const g = R.pkg, pk = S.packaging;
+    out('packTotal', pk.include ? '单件 ' + cny(g.perUnitCost) : '<span class="muted">未计入核价</span>');
+    $('#perCtnBox').hidden = pk.carton.mode !== 'manual';
+    $$('[data-seg="packaging.carton.mode"] button').forEach((b) => b.classList.toggle('on', b.dataset.v === pk.carton.mode));
+    const arr = g.auto.n ? `${g.auto.nx}×${g.auto.ny}×${g.auto.nz} 码放` : '放不下';
+    $('#pkStats').innerHTML = [
+      ['每箱件数', g.perCtn ? `${g.perCtn} 件` : '—', g.manual ? `自定义（按尺寸最多 ${g.auto.n} 件）` : `按尺寸自动算 · ${arr}`],
+      ['单箱毛重', g.perCtn ? `${fmt(g.grossKg, 2)} kg` : '—', `单件含包装 ${Math.round(g.unitG)} g + 空箱 ${fmt(g.ctnKg, 2)} kg`],
+      ['单箱体积', `${fmt(g.cbm, 3)} m³`, g.perCtn ? `装满率 ${pct(g.fillRate, 0)}` : ''],
+      ['总箱数', g.cartons ? `${g.cartons} 箱` : '—', g.cartons ? `${g.qty} 件${g.lastCtn !== g.perCtn ? `，尾箱 ${g.lastCtn} 件` : ''}` : ''],
+      ['总毛重 / 总体积', g.cartons ? `${fmt(g.totalKg, 1)} kg` : '—', g.cartons ? `${fmt(g.totalCbm, 2)} m³` : ''],
+      ['单件包装费', cny(g.perUnitCost), `包材 ${cny(pos(pk.unit.price))} + 外箱 ${g.perCtn ? cny(pos(pk.carton.price) / g.perCtn) : '—'}`],
+    ].map((x) => `<div><span>${x[0]}</span><b>${x[1]}</b><em>${x[2]}</em></div>`).join('');
+    const notes = g.warnings.map((w) => `<div class="alert warn">${esc(w)}</div>`);
+    if (g.suggest && g.perCtn > 0) {
+      const o = g.suggest.outer.map((v) => Math.ceil(v));
+      const [a, b, c] = g.outer;
+      const curArea = 2 * (a * b + b * c + a * c);
+      const worth = !(curArea > 0) || g.perCtn > g.auto.n || curArea > g.suggest.area * 1.05;
+      if (worth) notes.push(`<div class="alert tip"><b>外箱建议</b>装 ${g.perCtn} 件最省纸板的码放是 ${g.suggest.nx}×${g.suggest.ny}×${g.suggest.nz}，外箱外径约 <b>${o.join(' × ')} cm</b>` +
+        `（含壁厚和 1cm 松量${g.suggest.spare ? `，空 ${g.suggest.spare} 格` : ''}）。 <button class="btn ghost sm" data-act="pk-apply">用这个尺寸</button></div>`);
+    }
+    if (g.containers.length) notes.push(`<div class="alert tip"><b>整柜参考</b>${g.containers.map((c) => `${c.k} 约 ${c.ctns} 箱 / ${c.pcs} 件`).join('；')}（按经验可装体积粗估，实际以装柜为准）。</div>`);
+    $('#pkNotes').innerHTML = notes.join('');
+    const u = pk.unit;
+    out('mkPack', `${esc(u.kind || '单品包装')} ${pos(u.L)}×${pos(u.W)}×${pos(u.H)}cm，包材 ${pos(u.g)}g`);
+  }
+
+  function renderOrder() {
+    const o = R.order, c = R.cost, P = S.pricing, g = R.pkg;
+    out('qtyInfo', g.cartons ? `约 ${g.cartons} 箱 · ${fmt(g.totalCbm, 2)} m³ · ${fmt(g.totalKg, 0)} kg` : '');
+    $('#orderBox').innerHTML = `
+      <div class="order-h">订单合计 <span class="muted">${o.qty} 件</span></div>
+      <dl>
+        <div><dt>出厂总成本</dt><dd>${cny(o.cost)}</dd></div>
+        <div><dt>未税利润价合计</dt><dd>${cny(o.untaxed)}</dd></div>
+        <div><dt>利润合计</dt><dd class="${o.profit < 0 ? 'neg' : 'pos'}">${Number.isFinite(o.profit) ? cny(o.profit) : '—'}</dd></div>
+        <div class="hl"><dt>${P.plainRate}% 普票总额</dt><dd>${cny(o.plain)} <small>${usd(o.plain / c.fx)}</small></dd></div>
+        <div class="hl"><dt>${P.vatRate}% 含税 + 运费总额</dt><dd>${cny(o.vat)} <small>${usd(o.vat / c.fx)}</small></dd></div>
+        <div><dt>面料用量合计</dt><dd>${fmt(o.fabricM, 1)} 米</dd></div>
+      </dl>`;
   }
 
   function renderFabricOutputs() {
@@ -362,7 +449,8 @@
       `【面料】${S.fabrics.map((f) => `${f.name}（门幅 ${f.width}cm，${f.gsm}g/㎡，¥${f.price}/米）`).join('；')}`,
       `【辅料】${S.accessories.filter((a) => a.on).map((a) => a.name).join('、') || '无'}`,
       `【成本】出厂总成本 ¥${c.cost.toFixed(2)}，${S.pricing.plainRate}% 普票价 ¥${c.plain.toFixed(2)}（$${c.usd.plain.toFixed(2)}），含税含运价 ¥${c.vat.toFixed(2)}（$${c.usd.vat.toFixed(2)}），汇率 ${c.fx}`,
-      `【物流】单件净重约 ${Math.round(R.productG)}g，包装 ${M.packL}×${M.packW}×${M.packH}cm，计费重 ${A.chargeKg.toFixed(2)}kg`,
+      `【物流】单件净重约 ${Math.round(R.productG)}g，单品包装 ${S.packaging.unit.L}×${S.packaging.unit.W}×${S.packaging.unit.H}cm，计费重 ${A.chargeKg.toFixed(2)}kg；外箱 ${S.packaging.carton.L}×${S.packaging.carton.W}×${S.packaging.carton.H}cm 装 ${R.pkg.perCtn} 件，毛重 ${R.pkg.grossKg.toFixed(1)}kg`,
+      `【订单】产品总数量 ${R.pkg.qty} 件`,
       `【平台】${A.platformName}；计划售价 $${pos(M.price)}；竞品价格 ${M.competitors || '未填'}；头部竞品评论数 ${M.topReviews || '未填'}`,
       `【测算】单件净利 $${Number.isFinite(A.profit) ? A.profit.toFixed(2) : '—'}，保本价 $${Number.isFinite(A.breakEven) ? A.breakEven.toFixed(2) : '—'}，${M.targetMargin}% 净利目标价 $${Number.isFinite(A.targetPrice) ? A.targetPrice.toFixed(2) : '—'}`,
       M.url ? `【竞品链接】${M.url}` : '',
@@ -518,11 +606,13 @@
     S.updated = Date.now();
     store.set(KEY_CUR, S);
   }, 400);
+  // 批量识别结果以当前方案为模板，方案改动后稍后重算
+  const refreshBatch = debounce(() => { if (B.length) renderBatch(); }, 800);
   function recompute(now) {
-    if (now) { compute(); renderOutputs(); autosave(); return; }
+    if (now) { compute(); renderOutputs(); autosave(); refreshBatch(); return; }
     schedule();
   }
-  const schedule = debounce(() => { compute(); renderOutputs(); autosave(); }, 120);
+  const schedule = debounce(() => { compute(); renderOutputs(); autosave(); refreshBatch(); }, 120);
 
   /* ---------------- 事件 ---------------- */
   function readVal(el) {
@@ -623,6 +713,17 @@
     if (d.accLib) { const a = T.ACC_LIB[+d.accLib]; S.accessories.push(Object.assign({ id: uid('a'), on: true }, a)); renderAccs(); recompute(true); return; }
     if (d.delProc) { S.processes = S.processes.filter((p) => p.id !== d.delProc); renderProcs(); recompute(true); return; }
     if (d.hint) { applyHint(d.hint); return; }
+    if (d.fDel) { bFiles = bFiles.filter((f) => f.id !== d.fDel); renderFiles(); return; }
+    if (d.bDel != null) { B.splice(+d.bDel, 1); saveBatch(); renderBatch(); return; }
+    if (d.bLoad != null) {
+      const rc = rowCalc(B[+d.bLoad]);
+      if (!rc) { toast('先把尺寸补全'); return; }
+      if (JSON.stringify(S) !== savedSnapshot && !confirm('当前方案有未保存的修改，确定载入这个识别结果？')) return;
+      S = normalize(rc.st); savedSnapshot = ''; renderAll();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      toast(`已载入「${S.name}」，确认无误后点“保存”存入方案库`);
+      return;
+    }
     if (d.lib) { libAction(d.lib, d.id); return; }
     switch (d.act) {
       case 'add-fabric':
@@ -638,8 +739,26 @@
       case 'add-proc':
         S.processes.push({ id: uid('p'), on: true, cat: '其他', name: '新工序', mode: 'unit', rate: 0.5, qty: 1, note: '' });
         renderProcs(); recompute(true); break;
+      case 'pk-apply': {
+        const sg = R.pkg.suggest;
+        if (!sg) break;
+        const o = sg.outer.map((v) => Math.ceil(v));
+        Object.assign(S.packaging.carton, { L: o[0], W: o[1], H: o[2] });
+        bindStatic(); recompute(true); toast(`外箱改为 ${o.join(' × ')} cm`); break;
+      }
       case 'reset-platform': delete S.market.params[S.market.platform]; renderPlatform(); recompute(true); break;
       case 'fx': fetchFx(); break;
+      case 'b-run': runBatch(); break;
+      case 'b-clear-files': bFiles = bFiles.filter((f) => f.status === 'run'); renderFiles(); out('bStatus', ''); break;
+      case 'b-parse': {
+        const items = VI.parseText($('#bText').value);
+        if (!items.length) { toast('没找到“数字×数字”格式的尺寸'); break; }
+        items.forEach((x) => B.push(Object.assign({ id: uid('b') }, x)));
+        saveBatch(); renderBatch(); toast(`识别到 ${items.length} 个产品`); break;
+      }
+      case 'b-xlsx': batchXlsx(); break;
+      case 'b-save-all': batchSaveAll(); break;
+      case 'b-clear': if (confirm('清空全部识别结果？')) { B = []; saveBatch(); renderBatch(); } break;
       case 'ai-prompt': copy(aiPrompt(), '提示词已复制，粘贴到 Claude、Gemini 等 AI 即可'); break;
       case 'to-aside': setTab(S.ui.tab, true); break;
       case 'save': saveToLib(); break;
@@ -795,14 +914,21 @@
       ...S.accessories.filter((a) => a.on).map((a) => { const r = R.accRows[S.accessories.indexOf(a)]; return [a.name, a.spec, M(a.price), a.unit, r.usage, M(r.sub)]; }),
       [], [H('工序 / 费用'), H('阶段'), H('计价方式'), H('费率'), H('数量'), H('单件')],
       ...S.processes.filter((x) => x.on).map((x) => [x.name, x.cat, PR.PROC_MODES[x.mode].label, M(x.rate), x.mode === 'amort' ? pos(P.orderQty) : x.qty, M(R.procRows[S.processes.indexOf(x)].sub)]),
+      [], [H('包装与装箱'), H('尺寸 cm'), H('重量'), H('单价 元'), H('件/箱'), H('单件 元')],
+      [S.packaging.unit.kind || '单品包装', `${pos(S.packaging.unit.L)}×${pos(S.packaging.unit.W)}×${pos(S.packaging.unit.H)}`, `${pos(S.packaging.unit.g)} g`, M(pos(S.packaging.unit.price)), 1, M(pos(S.packaging.unit.price))],
+      ['外箱', `${pos(S.packaging.carton.L)}×${pos(S.packaging.carton.W)}×${pos(S.packaging.carton.H)}`, `毛重 ${r2(R.pkg.grossKg)} kg`, M(pos(S.packaging.carton.price)), R.pkg.perCtn, M(R.pkg.perCtn ? pos(S.packaging.carton.price) / R.pkg.perCtn : 0)],
+      [`产品总数量 ${R.pkg.qty} 件`, `共 ${R.pkg.cartons} 箱`, `总毛重 ${r2(R.pkg.totalKg)} kg`, `总体积 ${Math.round(R.pkg.totalCbm * 1000) / 1000} m³`, '', S.packaging.include ? M(c.packCost) : '未计入'],
       [], [H('核价'), '', '', '', '', H('金额 元')],
-      ['面料合计', '', '', '', '', M(c.fabricCost)], ['辅料合计', '', '', '', '', M(c.accCost)], ['加工人工合计', '', '', '', '', M(c.procCost)],
+      ['面料合计', '', '', '', '', M(c.fabricCost)], ['辅料合计', '', '', '', '', M(c.accCost)], ['加工人工合计', '', '', '', '', M(c.procCost)], ['包装', '', '', '', '', M(c.packCost)],
       ['基础成本', '', '', '', '', MB(c.base)], [`损耗 ${P.wasteRate}%（${P.wasteScope === 'material' ? '面料+辅料' : '全部'}）`, '', '', '', '', M(c.waste)],
       ['出厂总成本', '', '', '', '', MB(c.cost)], ['利润', '', '', '', '', M(c.profit)], ['未税利润价', '', '', '', '', MB(c.untaxed)],
       [`${P.plainRate}% 普票价`, c.formula.plain, '', '', '', MB(c.plain)],
       [`${P.vatRate}% 含税 + 运费价`, c.formula.vat, '', `运费 ${P.freight}`, '', MB(c.vat)],
       [`汇率 ${c.fx}`, '', '', '', '美元', ''],
       ['普票价 USD', '', '', '', '', M(c.usd.plain)], ['含税含运价 USD', '', '', '', '', M(c.usd.vat)],
+      [], [H(`订单合计（${R.order.qty} 件）`), '', '', '', '', H('金额 元')],
+      ['出厂总成本', '', '', '', '', M(R.order.cost)], ['利润合计', '', '', '', '', M(R.order.profit)],
+      [`${P.plainRate}% 普票总额`, '', '', '', '', MB(R.order.plain)], [`${P.vatRate}% 含税 + 运费总额`, '', '', '', '', MB(R.order.vat)],
     ];
     const pieces = [
       [H('裁片'), H('面料'), H('经向净长'), H('纬向净宽'), H('缝份'), H('数量'), H('下料长'), H('下料宽'), H('来源')],
@@ -835,9 +961,13 @@
       ['品名', S.name || t.name], ['款式', t.name], ['成品尺寸', dims],
       ['面料', S.fabrics.filter((f) => S.pieces.some((x) => x.fabric === f.id)).map((f) => f.name).join(' / ')],
       ['主要辅料', S.accessories.filter((a) => a.on).map((a) => a.name).join('、') || '—'],
-      ['起订量', `${pos(P.orderQty)} 件`], [],
+      ['数量', `${R.pkg.qty} 件`],
+      ['包装', `${S.packaging.unit.kind || ''} ${pos(S.packaging.unit.L)}×${pos(S.packaging.unit.W)}×${pos(S.packaging.unit.H)}cm`.trim()],
+      ['装箱', R.pkg.perCtn ? `每箱 ${R.pkg.perCtn} 件，外箱 ${pos(S.packaging.carton.L)}×${pos(S.packaging.carton.W)}×${pos(S.packaging.carton.H)}cm，毛重约 ${R.pkg.grossKg.toFixed(1)}kg，共 ${R.pkg.cartons} 箱` : '—'], [],
       [`单价（含 ${P.plainRate}% 普票）`, `¥${c.plain.toFixed(2)}` + (m.showUsd ? `　≈ US$${c.usd.plain.toFixed(2)}` : '')],
       [`单价（含 ${P.vatRate}% 专票及运费）`, `¥${c.vat.toFixed(2)}` + (m.showUsd ? `　≈ US$${c.usd.vat.toFixed(2)}` : '')],
+      [`合计（含 ${P.plainRate}% 普票）`, `¥${R.order.plain.toFixed(2)}` + (m.showUsd ? `　≈ US$${(R.order.plain / c.fx).toFixed(2)}` : '')],
+      [`合计（含 ${P.vatRate}% 专票及运费）`, `¥${R.order.vat.toFixed(2)}` + (m.showUsd ? `　≈ US$${(R.order.vat / c.fx).toFixed(2)}` : '')],
       [], ['交期', m.leadTime || ''], ['付款方式', m.payment || ''], ['报价有效期', `${m.validDays} 天`],
     ];
     if (m.showUsd) rows.push(['汇率', `1 USD = ${c.fx} RMB（美元价仅供参考，以人民币结算价为准）`]);
@@ -851,11 +981,12 @@
     let h = '';
     if (kind === 'quote') {
       const rows = quoteRows();
-      h = `<div class="doc"><h1>${esc(rows[0][0])}</h1><table>${rows.slice(1).map((r) => r.length ? `<tr><th>${esc(r[0])}</th><td>${esc(r[1] || '')}</td></tr>` : '<tr class="gap"><td colspan="2"></td></tr>').join('')}</table>
+      h = `<div class="doc"><h1>${esc(rows[0][0])}</h1><div class="schemp">${$('#schemSvg').innerHTML}<div>${esc(SC.caption(S.product.type, S.product.params[S.product.type], T.TYPES[S.product.type].name))}</div></div><table>${rows.slice(1).map((r) => r.length ? `<tr><th>${esc(r[0])}</th><td>${esc(r[1] || '')}</td></tr>` : '<tr class="gap"><td colspan="2"></td></tr>').join('')}</table>
         <p class="sign">报价方（盖章）：＿＿＿＿＿＿＿　　　客户确认：＿＿＿＿＿＿＿</p></div>`;
     } else {
       const t = T.TYPES[S.product.type];
-      h = `<div class="doc"><h1>成本核算表</h1><p>${esc(S.name)} · ${t.name} · ${new Date().toLocaleDateString('zh-CN')}</p>
+      h = `<div class="doc"><h1>成本核算表</h1><p>${esc(S.name)} · ${t.name} · ${new Date().toLocaleDateString('zh-CN')} · 数量 ${R.pkg.qty} 件</p>
+        <div class="schemp">${$('#schemSvg').innerHTML}<div>${esc(SC.caption(S.product.type, S.product.params[S.product.type], t.name))}</div></div>
         <h2>面料</h2><table><tr><th>面料</th><th>门幅</th><th>单价</th><th>单件用布</th><th>利用率</th><th>成本</th></tr>
         ${R.fabrics.filter((f) => f.pieces).map((f) => `<tr><td>${esc(f.name)}</td><td>${getFab(f.id).width}cm</td><td>${cny(f.price)}</td><td>${fmt(f.pack.perUnitM, 3)} 米</td><td>${pct(f.pack.utilization)}</td><td>${cny(f.cost)}</td></tr>`).join('')}</table>
         <h2>裁片</h2><table><tr><th>裁片</th><th>面料</th><th>净尺寸</th><th>缝份</th><th>数量</th><th>下料尺寸</th></tr>
@@ -865,16 +996,239 @@
         ${S.accessories.filter((a) => a.on).map((a) => { const r = R.accRows[S.accessories.indexOf(a)]; return `<tr><td>${esc(a.name)}</td><td>${esc(a.spec)}</td><td>${cny(a.price)}/${a.unit}</td><td>${r.usage}</td><td>${cny(r.sub)}</td></tr>`; }).join('')}</table>
         <h2>工序</h2><table><tr><th>工序</th><th>计价</th><th>费率</th><th>单件</th></tr>
         ${S.processes.filter((x) => x.on).map((x) => `<tr><td>${esc(x.name)}</td><td>${PR.PROC_MODES[x.mode].label}</td><td>${x.rate}</td><td>${cny(R.procRows[S.processes.indexOf(x)].sub)}</td></tr>`).join('')}</table>
+        <h2>包装与装箱</h2><table><tr><th>单品包装</th><td>${esc(S.packaging.unit.kind || '')} ${pos(S.packaging.unit.L)}×${pos(S.packaging.unit.W)}×${pos(S.packaging.unit.H)}cm · ${pos(S.packaging.unit.g)}g · ${cny(pos(S.packaging.unit.price))}/个</td></tr>
+        <tr><th>外箱</th><td>${pos(S.packaging.carton.L)}×${pos(S.packaging.carton.W)}×${pos(S.packaging.carton.H)}cm · 每箱 ${R.pkg.perCtn} 件 · 毛重 ${fmt(R.pkg.grossKg, 2)}kg · ${cny(pos(S.packaging.carton.price))}/个</td></tr>
+        <tr><th>合计</th><td>${R.pkg.cartons} 箱 · ${fmt(R.pkg.totalKg, 1)}kg · ${fmt(R.pkg.totalCbm, 2)}m³ · 单件包装费 ${cny(R.pkg.perUnitCost)}${S.packaging.include ? '' : '（未计入核价）'}</td></tr></table>
         <h2>核价</h2><table>
-        ${[['面料', c.fabricCost], ['辅料', c.accCost], ['加工人工', c.procCost], ['基础成本', c.base], [`损耗 ${P.wasteRate}%`, c.waste], ['出厂总成本', c.cost], ['利润', c.profit], ['未税利润价', c.untaxed], [`${P.plainRate}% 普票价（${c.formula.plain}）`, c.plain], [`${P.vatRate}% 含税 + 运费价（${c.formula.vat}）`, c.vat]]
+        ${[['面料', c.fabricCost], ['辅料', c.accCost], ['加工人工', c.procCost], ['包装', c.packCost], ['基础成本', c.base], [`损耗 ${P.wasteRate}%`, c.waste], ['出厂总成本', c.cost], ['利润', c.profit], ['未税利润价', c.untaxed], [`${P.plainRate}% 普票价（${c.formula.plain}）`, c.plain], [`${P.vatRate}% 含税 + 运费价（${c.formula.vat}）`, c.vat]]
           .map((r) => `<tr><th>${esc(r[0])}</th><td>${cny(r[1])}</td></tr>`).join('')}
-        <tr><th>美元（汇率 ${c.fx}）</th><td>普票 ${usd(c.usd.plain)} · 含税含运 ${usd(c.usd.vat)}</td></tr></table></div>`;
+        <tr><th>美元（汇率 ${c.fx}）</th><td>普票 ${usd(c.usd.plain)} · 含税含运 ${usd(c.usd.vat)}</td></tr>
+        <tr><th>订单合计（${R.order.qty} 件）</th><td>出厂成本 ${cny(R.order.cost)} · 普票总额 ${cny(R.order.plain)} · 含税含运总额 ${cny(R.order.vat)}</td></tr></table></div>`;
     }
     $('#print').innerHTML = h;
     document.body.classList.add('printing');
     const done = () => { document.body.classList.remove('printing'); window.removeEventListener('afterprint', done); };
     window.addEventListener('afterprint', done);
     setTimeout(() => { window.print(); setTimeout(done, 1500); }, 60);
+  }
+
+  /* ---------------- 08 批量识别核价 ---------------- */
+  const KEY_AI = 'cbp2.ai', KEY_BATCH = 'cbp2.batch';
+  const aiSaved = store.get(KEY_AI, {}) || {};
+  const AI = { key: aiSaved.key || '', model: aiSaved.model || VI.MODELS[0][0], base: aiSaved.base || '', remember: !!aiSaved.key };
+  let bFiles = []; // { id, file, status: wait|run|done|err, msg }
+  let B = store.get(KEY_BATCH, []) || [];
+  let bRunning = false;
+
+  const saveAi = () => store.set(KEY_AI, { model: AI.model, base: AI.base, key: AI.remember ? AI.key : '' });
+  const saveBatch = () => store.set(KEY_BATCH, B);
+  const BFIELDS = { round: [['D', '直径'], ['H', '高']], square: [['L', '边长'], ['H', '高']], cushion: [['L', '长'], ['W', '宽'], ['H', '厚']] };
+  const bFields = (t) => BFIELDS[t] || [['L', '长'], ['W', '宽'], ['H', '高']];
+  const dimText = (it) => bFields(it.type).map(([k]) => pos(it[k])).join('×') + 'cm';
+
+  /* 用当前方案做模板，只换款式、尺寸和数量 */
+  function variantOf(it) {
+    const st = clone(S);
+    st.id = uid('s');
+    st.name = `${it.name} ${dimText(it)}`;
+    st.updated = Date.now();
+    const type = T.TYPES[it.type] ? it.type : 'rect';
+    const p = Object.assign({}, st.product.params[type]);
+    if (type === 'round') { p.D = pos(it.D); p.H = pos(it.H); }
+    else if (type === 'square') { p.L = pos(it.L); if (pos(it.H) > 0) { p.H = pos(it.H); p.mode = '3d'; } else p.mode = 'flat'; }
+    else { p.L = pos(it.L); p.W = pos(it.W); p.H = pos(it.H); }
+    st.product.params[type] = p;
+    const changed = type !== st.product.type;
+    st.product.type = type;
+    st.pieces = []; // 当前方案的自定义裁片不带入
+    syncTemplate(st, changed);
+    if (it.qty > 0) st.pricing.orderQty = it.qty;
+    return st;
+  }
+  function missing(it) {
+    const need = it.type === 'round' ? ['D', 'H'] : it.type === 'square' ? ['L'] : it.type === 'storage' ? ['L', 'H'] : ['L', 'W', 'H'];
+    return need.filter((k) => !(pos(it[k]) > 0));
+  }
+  function rowCalc(it) {
+    if (!it || missing(it).length) return null;
+    try { const st = variantOf(it); return { st, r: calc(st, false) }; } catch (e) { console.error(e); return null; }
+  }
+
+  function renderApiState() {
+    out('bApiState', AI.key ? '已填写 Key' : '未填写');
+  }
+  function renderFiles() {
+    const icon = (f) => (VI.isPdf(f) ? 'PDF' : '图');
+    const st = { wait: ['', '待识别'], run: ['run', '识别中…'], done: ['ok', ''], err: ['err', ''] };
+    $('#bFileList').innerHTML = bFiles.map((f) => `<li class="${st[f.status][0]}"><span class="ft">${icon(f.file)}</span><span class="fn" title="${esc(f.file.name)}">${esc(f.file.name)}</span>
+      <span class="fs muted">${fmt(f.file.size / 1024 / 1024, 1)} MB</span><span class="fm">${esc(f.msg || st[f.status][1])}</span>
+      ${f.status === 'run' ? '' : `<button class="icon" data-f-del="${f.id}" title="移除">×</button>`}</li>`).join('');
+    const n = bFiles.filter((f) => f.status === 'wait' || f.status === 'err').length;
+    const btn = $('[data-act="b-run"]');
+    btn.disabled = bRunning;
+    btn.textContent = bRunning ? '识别中…' : n ? `开始 AI 识别（${n} 个文件）` : '开始 AI 识别';
+  }
+  function addFiles(list) {
+    const all = Array.from(list);
+    const ok = all.filter((f) => VI.isPdf(f) || VI.isImage(f));
+    const bad = all.length - ok.length;
+    ok.forEach((file) => bFiles.push({ id: uid('bf'), file, status: 'wait', msg: '' }));
+    renderFiles();
+    if (bad) toast(`已跳过 ${bad} 个不支持的文件（只支持图片和 PDF）`);
+    else if (ok.length) toast(`已添加 ${ok.length} 个文件`);
+  }
+
+  function bOutCells(i, rc) {
+    const it = B[i];
+    if (!rc) {
+      const m = missing(it);
+      const nm = (k) => (bFields(it.type).find((f) => f[0] === k) || [k, k])[1];
+      return [`<span class="badge warn">缺${m.map(nm).join('、')}</span>`, '', '', '', '', ''];
+    }
+    const c = rc.r.cost, q = rc.r.pkg.qty;
+    return [
+      fmt(rc.r.fabrics.reduce((s, f) => s + f.pack.perUnitM, 0), 2),
+      cny(c.cost), `<b>${cny(c.plain)}</b>`, cny(c.vat), cny(c.plain * q), `${rc.r.pkg.perCtn || '—'} 件/箱 · ${rc.r.pkg.cartons || '—'} 箱`,
+    ];
+  }
+  function batchSums() {
+    let q = 0, p = 0, v = 0, n = 0;
+    B.forEach((it) => { const x = rowCalc(it); if (x) { n++; q += x.r.pkg.qty; p += x.r.cost.plain * x.r.pkg.qty; v += x.r.cost.vat * x.r.pkg.qty; } });
+    return { q, p, v, n };
+  }
+  function renderBatch() {
+    const box = $('#bResult');
+    if (!B.length) { box.innerHTML = '<p class="muted pad">还没有识别结果。添加文件后点“开始 AI 识别”，或在右侧粘贴文字识别。</p>'; return; }
+    const rows = B.map((it, i) => {
+      const cells = bOutCells(i, rowCalc(it));
+      const dims = bFields(it.type).map(([k, l]) => `<label class="bd"><i>${l}</i><input data-b="${i}.${k}" type="number" min="0" step="any" value="${esc(it[k] || '')}"></label>`).join('');
+      return `<tr>
+        <td class="muted">${i + 1}</td>
+        <td><input data-b="${i}.name" type="text" value="${esc(it.name)}">
+          <div class="tiny muted bsrc" title="${esc(it.srcText || '')}">${esc(it.src)}${it.note ? ' · ' + esc(it.note) : ''}</div></td>
+        <td><select data-b="${i}.type" class="sel sm">${Object.entries(T.TYPES).map(([k, t]) => `<option value="${k}" ${k === it.type ? 'selected' : ''}>${t.name}</option>`).join('')}</select></td>
+        <td><div class="bdims">${dims}</div></td>
+        <td class="r"><input data-b="${i}.qty" type="number" min="0" step="1" value="${esc(it.qty || '')}" placeholder="${pos(S.pricing.orderQty)}"></td>
+        ${cells.map((c, j) => `<td class="r out" id="bo-${i}-${j}">${c}</td>`).join('')}
+        <td class="ops"><button class="btn sm" data-b-load="${i}">载入编辑</button><button class="icon" data-b-del="${i}" title="删除">×</button></td>
+      </tr>`;
+    }).join('');
+    const t = batchSums();
+    box.innerHTML = `
+      <div class="table-wrap"><table class="grid btable">
+        <thead><tr><th>#</th><th>品名 / 来源</th><th>款式</th><th>成品尺寸 cm</th><th class="r">数量</th><th class="r">单件用布 m</th><th class="r">出厂成本</th>
+          <th class="r">${S.pricing.plainRate}% 普票单价</th><th class="r">${S.pricing.vatRate}% 含税含运单价</th><th class="r">普票总额</th><th class="r">装箱</th><th></th></tr></thead>
+        <tbody>${rows}</tbody>
+        <tfoot><tr><td></td><td colspan="3"><b>合计</b> <span class="muted small" id="bSumN">${t.n}/${B.length} 个可核价</span></td><td class="r out" id="bSumQ">${t.q}</td><td colspan="4"></td>
+          <td class="r out" id="bSumP"><b>${cny(t.p)}</b></td><td class="r out muted small" id="bSumV">含税含运 ${cny(t.v)}</td><td></td></tr></tfoot>
+      </table></div>
+      <div class="row-inline">
+        <button class="btn primary sm" data-act="b-xlsx">导出批量报价 Excel</button>
+        <button class="btn sm" data-act="b-save-all">全部存入方案库</button>
+        <button class="btn ghost sm danger" data-act="b-clear">清空结果</button>
+        <span class="muted small">按当前方案「${esc(S.name || '未命名')}」的面料、辅料、工序、包装和税点核价，裁片按模板重新生成（自定义和手改过的裁片不带入）；数量留空时用 ${pos(S.pricing.orderQty)} 件。点“载入编辑”可逐个细调。</span>
+      </div>`;
+  }
+  /* 改了某一行：只更新该行和合计，不打断输入 */
+  const updateBatchRow = debounce((i) => {
+    bOutCells(i, rowCalc(B[i])).forEach((c, j) => { const el = $(`#bo-${i}-${j}`); if (el) el.innerHTML = c; });
+    const t = batchSums();
+    if ($('#bSumQ')) { $('#bSumQ').textContent = t.q; $('#bSumN').textContent = `${t.n}/${B.length} 个可核价`; $('#bSumP').innerHTML = `<b>${cny(t.p)}</b>`; $('#bSumV').textContent = '含税含运 ' + cny(t.v); }
+    saveBatch();
+  }, 250);
+
+  async function runBatch() {
+    if (bRunning) return;
+    if (!AI.key) { $('#bApi').open = true; $('#aiKey').focus(); toast('请先在“AI 接口设置”里填写 Claude API Key'); return; }
+    const todo = bFiles.filter((f) => f.status === 'wait' || f.status === 'err');
+    if (!todo.length) { toast('请先添加图片或 PDF'); return; }
+    bRunning = true;
+    let next = 0, done = 0, found = 0, failed = 0;
+    out('bStatus', `0 / ${todo.length}`);
+    const worker = async () => {
+      while (next < todo.length) {
+        const f = todo[next++];
+        f.status = 'run'; f.msg = ''; renderFiles();
+        try {
+          const res = await VI.recognizeFile(f.file, AI);
+          f.status = 'done';
+          f.msg = res.items.length ? `识别到 ${res.items.length} 个产品` : '没有找到尺寸' + (res.note ? '：' + res.note : '');
+          res.items.forEach((x) => B.push(Object.assign({ id: uid('b') }, x)));
+          found += res.items.length;
+          saveBatch(); renderBatch();
+        } catch (e) {
+          f.status = 'err'; f.msg = e.message; failed++;
+        }
+        done++;
+        out('bStatus', `${done} / ${todo.length}`);
+        renderFiles();
+      }
+    };
+    try { await Promise.all([worker(), worker()]); } finally { bRunning = false; renderFiles(); }
+    out('bStatus', `完成：识别到 ${found} 个产品${failed ? `，${failed} 个文件失败（可再点一次重试）` : ''}`);
+  }
+
+  function batchXlsx() {
+    const H = (v) => ({ v, s: 1 }), M = (v) => ({ v: r2(v), s: 2 }), MB = (v) => ({ v: r2(v), s: 4 });
+    const P = S.pricing;
+    const rows = [[{ v: '批量核价表', s: 5 }], ['模板方案', S.name || ''], ['日期', new Date().toLocaleDateString('zh-CN')], ['汇率', `1 USD = ${P.usdRate} RMB`], [],
+      [H('#'), H('品名'), H('款式'), H('成品尺寸 cm'), H('数量'), H('单件用布 m'), H('出厂成本'), H(`${P.plainRate}% 普票单价`), H(`${P.vatRate}% 含税含运单价`), H('普票单价 USD'), H('普票总额'), H('含税含运总额'), H('每箱件数'), H('箱数'), H('来源'), H('备注')]];
+    B.forEach((it, i) => {
+      const rc = rowCalc(it);
+      const base = [i + 1, it.name, (T.TYPES[it.type] || {}).name || it.type, dimText(it)];
+      if (!rc) { rows.push(base.concat(['', '', '', '', '', '', '', '', '', '', it.src, '缺尺寸，未核价'])); return; }
+      const c = rc.r.cost, q = rc.r.pkg.qty;
+      rows.push(base.concat([q, { v: Math.round(rc.r.fabrics.reduce((s, f) => s + f.pack.perUnitM, 0) * 1000) / 1000 }, M(c.cost), MB(c.plain), MB(c.vat), M(c.usd.plain), M(c.plain * q), M(c.vat * q), rc.r.pkg.perCtn, rc.r.pkg.cartons, it.src, it.note || '']));
+    });
+    const blob = XLSX.build([{ name: '批量核价', cols: [5, 26, 12, 18, 8, 11, 11, 13, 15, 12, 13, 14, 9, 7, 24, 40], rows }]);
+    U.download(`批量核价-${new Date().toISOString().slice(0, 10)}.xlsx`, blob);
+    toast('已导出批量核价表');
+  }
+
+  function batchSaveAll() {
+    const L = lib();
+    let n = 0;
+    B.forEach((it) => { const rc = rowCalc(it); if (rc) { L.unshift(rc.st); n++; } });
+    if (!n) { toast('没有可核价的结果'); return; }
+    if (!store.set(KEY_LIB, L)) { toast('保存失败：浏览器存储已满'); return; }
+    toast(`已把 ${n} 个产品存入方案库`);
+  }
+
+  function initBatch() {
+    $('#aiModel').innerHTML = VI.MODELS.map(([v, l]) => `<option value="${v}" ${v === AI.model ? 'selected' : ''}>${l}</option>`).join('');
+    $('#aiKey').value = AI.key; $('#aiBase').value = AI.base; $('#aiRemember').checked = AI.remember;
+    renderApiState(); renderFiles(); renderBatch();
+    $('#aiKey').addEventListener('input', (e) => { AI.key = e.target.value.trim(); saveAi(); renderApiState(); });
+    $('#aiBase').addEventListener('input', (e) => { AI.base = e.target.value.trim(); saveAi(); });
+    $('#aiModel').addEventListener('change', (e) => { AI.model = e.target.value; saveAi(); });
+    $('#aiRemember').addEventListener('change', (e) => { AI.remember = e.target.checked; saveAi(); });
+    $('#bFiles').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; });
+    const drop = $('#drop');
+    ['dragenter', 'dragover'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, () => drop.classList.remove('over')));
+    drop.addEventListener('drop', (e) => { e.preventDefault(); addFiles(e.dataTransfer.files); });
+    document.addEventListener('paste', (e) => {
+      if (e.target.closest && e.target.closest('input, textarea')) return;
+      const files = Array.from(e.clipboardData ? e.clipboardData.files : []).filter((f) => VI.isImage(f));
+      if (!files.length) return;
+      const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, '');
+      addFiles(files.map((f, i) => new File([f], `粘贴截图-${stamp}${i ? '-' + i : ''}.png`, { type: f.type })));
+      $('#m8').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    $('#bResult').addEventListener('input', (e) => {
+      const k = e.target.dataset.b;
+      if (!k || e.target.tagName === 'SELECT') return;
+      const [i, f] = k.split('.');
+      B[+i][f] = e.target.type === 'number' ? (e.target.value === '' ? 0 : num(e.target.value)) : e.target.value;
+      updateBatchRow(+i);
+    });
+    $('#bResult').addEventListener('change', (e) => {
+      const k = e.target.dataset.b;
+      if (!k || e.target.tagName !== 'SELECT') return;
+      const [i, f] = k.split('.');
+      B[+i][f] = e.target.value;
+      saveBatch(); renderBatch();
+    });
   }
 
   /* 窗口变化时重画排料图 */
@@ -884,4 +1238,5 @@
   // 首次打开时让随尺寸辅料默认自动
   S.accessories.forEach((a) => { if (a.auto && a.autoOn == null) a.autoOn = true; });
   renderAll();
+  initBatch();
 })();
