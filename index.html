@@ -338,12 +338,13 @@
       <details id="bApi">
         <summary>AI 接口设置 <span class="badge" data-o="bApiState"></span></summary>
         <div class="cfg">
-          <label class="f wide"><span>Claude API Key</span><input id="aiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label>
+          <label class="f wide"><span>服务商</span><select id="aiProvider" class="sel"><option value="claude">Claude</option><option value="deepseek">DeepSeek</option></select></label>
+          <label class="f wide"><span>API Key</span><input id="aiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label>
           <label class="f wide"><span>模型</span><select id="aiModel" class="sel"></select></label>
           <label class="f wide"><span>接口地址</span><input id="aiBase" type="url" placeholder="https://api.anthropic.com"></label>
           <label class="check wide"><input id="aiRemember" type="checkbox"> 在这台设备上记住 Key</label>
         </div>
-        <p class="note">Key 在 Claude Console（console.anthropic.com）的 API Keys 页面创建，按用量计费。文件只从你的浏览器直接发给接口，不经过其他服务器。
+        <p class="note"><span data-o="aiProviderHelp"></span> 按用量计费。文件由浏览器直接发往所选接口。
           不勾选“记住”时，Key 只在本页打开期间有效；勾选后以明文存在本机浏览器里，公用电脑不要勾。国内网络连不上时，把“接口地址”换成你能访问的代理地址。</p>
       </details>
       <details id="bTextBox">
@@ -398,11 +399,11 @@
 <script src="js/templates.js"></script>
 <script src="js/schematic.js"></script>
 <script src="js/packing.js"></script>
-<script src="js/vision.js"></script>
+<script src="js/vision.js?v=deepseek1"></script>
 <script src="js/packer.js"></script>
 <script src="js/pricing.js"></script>
 <script src="js/market.js"></script>
 <script src="js/xlsx.js"></script>
-<script src="js/app.js"></script>
+<script src="js/app.js?v=deepseek1"></script>
 </body>
 </html>

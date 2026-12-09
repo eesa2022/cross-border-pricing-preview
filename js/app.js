@@ -1015,12 +1015,24 @@
   /* ---------------- 08 批量识别核价 ---------------- */
   const KEY_AI = 'cbp2.ai', KEY_BATCH = 'cbp2.batch';
   const aiSaved = store.get(KEY_AI, {}) || {};
-  const AI = { key: aiSaved.key || '', model: aiSaved.model || VI.MODELS[0][0], base: aiSaved.base || '', remember: !!aiSaved.key };
+  let aiProvider = VI.PROVIDERS[aiSaved.provider] ? aiSaved.provider : 'claude';
+  const aiProfiles = {};
+  for (const [id, provider] of Object.entries(VI.PROVIDERS)) {
+    const saved = aiSaved.profiles?.[id] || (id === 'claude' ? aiSaved : {});
+    const model = provider.models.some(([v]) => v === saved.model) ? saved.model : provider.models[0][0];
+    aiProfiles[id] = { provider: id, key: saved.key || '', model, base: saved.base || '', remember: !!saved.key };
+  }
+  let AI = aiProfiles[aiProvider];
   let bFiles = []; // { id, file, status: wait|run|done|err, msg }
   let B = store.get(KEY_BATCH, []) || [];
   let bRunning = false;
 
-  const saveAi = () => store.set(KEY_AI, { model: AI.model, base: AI.base, key: AI.remember ? AI.key : '' });
+  const saveAi = () => store.set(KEY_AI, {
+    provider: aiProvider,
+    profiles: Object.fromEntries(Object.entries(aiProfiles).map(([id, cfg]) => [
+      id, { model: cfg.model, base: cfg.base, key: cfg.remember ? cfg.key : '' },
+    ])),
+  });
   const saveBatch = () => store.set(KEY_BATCH, B);
   const BFIELDS = { round: [['D', '直径'], ['H', '高']], square: [['L', '边长'], ['H', '高']], cushion: [['L', '长'], ['W', '宽'], ['H', '厚']] };
   const bFields = (t) => BFIELDS[t] || [['L', '长'], ['W', '宽'], ['H', '高']];
@@ -1139,9 +1151,10 @@
 
   async function runBatch() {
     if (bRunning) return;
-    if (!AI.key) { $('#bApi').open = true; $('#aiKey').focus(); toast('请先在“AI 接口设置”里填写 Claude API Key'); return; }
+    if (!AI.key) { $('#bApi').open = true; $('#aiKey').focus(); toast('请先在“AI 接口设置”里填写所选服务商的 API Key'); return; }
     const todo = bFiles.filter((f) => f.status === 'wait' || f.status === 'err');
     if (!todo.length) { toast('请先添加图片或 PDF'); return; }
+    const config = { ...AI };
     bRunning = true;
     let next = 0, done = 0, found = 0, failed = 0;
     out('bStatus', `0 / ${todo.length}`);
@@ -1150,7 +1163,7 @@
         const f = todo[next++];
         f.status = 'run'; f.msg = ''; renderFiles();
         try {
-          const res = await VI.recognizeFile(f.file, AI);
+          const res = await VI.recognizeFile(f.file, config);
           f.status = 'done';
           f.msg = res.items.length ? `识别到 ${res.items.length} 个产品` : '没有找到尺寸' + (res.note ? '：' + res.note : '');
           res.items.forEach((x) => B.push(Object.assign({ id: uid('b') }, x)));
@@ -1194,10 +1207,28 @@
     toast(`已把 ${n} 个产品存入方案库`);
   }
 
+  function renderAiConfig() {
+    const provider = VI.PROVIDERS[aiProvider];
+    $('#aiProvider').value = aiProvider;
+    $('#aiModel').innerHTML = provider.models.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+    $('#aiModel').value = AI.model;
+    $('#aiKey').value = AI.key;
+    $('#aiKey').placeholder = provider.keyPlaceholder;
+    $('#aiBase').value = AI.base;
+    $('#aiBase').placeholder = provider.base;
+    $('#aiRemember').checked = AI.remember;
+    out('aiProviderHelp', provider.help);
+    renderApiState();
+  }
+
   function initBatch() {
-    $('#aiModel').innerHTML = VI.MODELS.map(([v, l]) => `<option value="${v}" ${v === AI.model ? 'selected' : ''}>${l}</option>`).join('');
-    $('#aiKey').value = AI.key; $('#aiBase').value = AI.base; $('#aiRemember').checked = AI.remember;
-    renderApiState(); renderFiles(); renderBatch();
+    renderAiConfig(); renderFiles(); renderBatch();
+    $('#aiProvider').addEventListener('change', (e) => {
+      aiProvider = e.target.value;
+      AI = aiProfiles[aiProvider];
+      saveAi();
+      renderAiConfig();
+    });
     $('#aiKey').addEventListener('input', (e) => { AI.key = e.target.value.trim(); saveAi(); renderApiState(); });
     $('#aiBase').addEventListener('input', (e) => { AI.base = e.target.value.trim(); saveAi(); });
     $('#aiModel').addEventListener('change', (e) => { AI.model = e.target.value; saveAi(); });

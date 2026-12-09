@@ -1,5 +1,5 @@
 /* 模块 08：从图片 / PDF / 文字里识别产品尺寸
- * - AI 识别：浏览器直接调用 Claude API（用户自己的 API Key），图片和 PDF 都支持；
+ * - AI 识别：浏览器直接调用 Claude 或 DeepSeek API（用户自己的 API Key），图片和 PDF 都支持；
  * - 本地识别：粘贴的文字用规则解析，不联网。
  * 统一输出：[{ name, type, L, W, H, D, qty, note, src }]，尺寸单位 cm。 */
 (function (g) {
@@ -11,6 +11,17 @@
     ['claude-sonnet-5-5', 'Claude Sonnet 5.5（更快更省）'],
     ['claude-haiku-5-5', 'Claude Haiku 5.5（最便宜，适合清晰表格）'],
   ];
+  const PROVIDERS = {
+    claude: {
+      models: MODELS, base: 'https://api.anthropic.com', keyPlaceholder: 'sk-ant-…',
+      help: '在 Claude Console 创建 API Key。',
+    },
+    deepseek: {
+      models: [['deepseek-flash', 'DeepSeek Flash（图片 / PDF）']],
+      base: 'https://api.deepseek.com', keyPlaceholder: 'sk-…',
+      help: '在 DeepSeek 开放平台创建 API Key。PDF 先经 DeepSeek OCR 提取文字，再由 Flash 整理尺寸。',
+    },
+  };
   const TYPES = ['square', 'rect', 'round', 'bag', 'cushion', 'storage', 'unknown'];
   const NUM = { anyOf: [{ type: 'number' }, { type: 'null' }] };
   const SCHEMA = {
@@ -158,8 +169,67 @@
     return j;
   }
 
+  async function deepSeekRequest(cfg, path, payload) {
+    const base = String(cfg.base || PROVIDERS.deepseek.base).replace(/\/+$/, '');
+    const headers = { Authorization: `Bearer ${cfg.key}` };
+    if (typeof payload === 'string') headers['Content-Type'] = 'application/json';
+    let response;
+    try {
+      response = await fetch(base + path, { method: 'POST', headers, body: payload });
+    } catch (e) {
+      throw new Error('连不上 DeepSeek：请检查网络或接口的浏览器跨域设置。');
+    }
+    const data = await response.json().catch(() => null);
+    if (!response.ok || data?.error) throw new Error(errText(response.status, data));
+    if (!data) throw new Error('DeepSeek 返回内容无法解析');
+    return data;
+  }
+
+  async function recognizeDeepSeek(file, cfg) {
+    const content = [{ type: 'text', text: PROMPT + `\n\n仅输出 JSON，格式如下：\n${JSON.stringify(SCHEMA)}\n文件名：${file.name}` }];
+    if (isPdf(file)) {
+      if (file.size > 100 * 1024 * 1024) throw new Error('PDF 超过 100 MiB，请拆分后再识别');
+      const form = new FormData();
+      form.append('purpose', 'rich_layout_recognition');
+      form.append('file', file, file.name);
+      const ocr = await deepSeekRequest(cfg, '/v1/tools/ocr', form);
+      if (!Array.isArray(ocr.pages)) throw new Error('DeepSeek OCR 未返回页内容');
+      if (ocr.pages.some((page) => page.finish_reason === 'length')) throw new Error('PDF 识别结果不完整，请拆分后重试');
+      const pages = ocr.pages.map((page) => page.text.replace(/<｜box｜>[\s\S]*?<｜\/box｜>/g, '')
+        .replace(/<｜\/?ref｜>/g, '')).join('\n\n').trim();
+      if (!pages) return { items: [], note: 'PDF 未识别到文字' };
+      content.push({ type: 'text', text: `以下是待提取的 PDF 原文：\n${pages}` });
+    } else if (isImage(file)) {
+      const { source } = await imageBlock(file);
+      content.push({ type: 'image_url', image_url: { url: `data:${source.media_type};base64,${source.data}` } });
+    } else {
+      throw new Error('只支持图片（JPG/PNG/WebP）和 PDF');
+    }
+    const result = await deepSeekRequest(cfg, '/chat/completions', JSON.stringify({
+      model: cfg.model || PROVIDERS.deepseek.models[0][0],
+      messages: [{ role: 'user', content }],
+      response_format: { type: 'json_object' },
+      thinking: { type: 'disabled' },
+      max_tokens: 16000,
+    }));
+    const choice = result.choices?.[0];
+    if (choice?.finish_reason === 'length') throw new Error('内容太多，输出被截断：请拆分文件后再识别');
+    return parseResult(choice?.message?.content, file.name, result);
+  }
+
+  function parseResult(text, fileName, response) {
+    let data;
+    try { data = JSON.parse(text); } catch (e) { throw new Error('返回内容无法解析'); }
+    if (!Array.isArray(data?.items) || data.items.some((item) => !item || typeof item !== 'object')) {
+      throw new Error('识别结果缺少有效的产品列表');
+    }
+    return { items: data.items.map((item) => normalize(item, fileName)), note: data.doc_note || '',
+      usage: response.usage || null, model: response.model };
+  }
+
   async function recognizeFile(file, cfg) {
     if (!cfg.key) throw new Error('请先填写 API Key');
+    if (cfg.provider === 'deepseek') return recognizeDeepSeek(file, cfg);
     let block;
     if (isPdf(file)) block = await pdfBlock(file);
     else if (isImage(file)) block = await imageBlock(file);
@@ -176,10 +246,7 @@
     if (j.stop_reason === 'refusal') throw new Error('模型拒绝处理这份文件');
     if (j.stop_reason === 'max_tokens') throw new Error('内容太多，输出被截断：请拆分文件后再识别');
     const text = (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
-    let data;
-    try { data = JSON.parse(text); } catch (e) { throw new Error('返回内容无法解析'); }
-    const items = (data.items || []).map((x) => normalize(x, file.name));
-    return { items, note: data.doc_note || '', usage: j.usage || null, model: j.model };
+    return parseResult(text, file.name, j);
   }
 
   /* ---------- 本地文字解析（不联网） ---------- */
@@ -227,5 +294,5 @@
     return out;
   }
 
-  g.Vision = { MODELS, recognizeFile, parseText, isPdf, isImage, normalize };
+  g.Vision = { PROVIDERS, recognizeFile, parseText, isPdf, isImage, normalize };
 })(window);
