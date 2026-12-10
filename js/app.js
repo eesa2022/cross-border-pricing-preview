@@ -3,7 +3,7 @@
   'use strict';
   const { num, pos, r2, fmt, cny, usd, pct, cm, uid, esc, $, $$, debounce, clone, getPath, setPath, store } = window.U;
   const T = window.Templates, PK = window.Packer, PR = window.Pricing, MK = window.Market;
-  const PG = window.Packing, SC = window.Schematic, VI = window.Vision;
+  const PG = window.Packing, SC = window.Schematic, VI = window.Vision, CP = window.CutPlan;
 
   const KEY_CUR = 'cbp2.current', KEY_LIB = 'cbp2.schemes';
   const COLORS = ['#0f766e', '#7c3aed', '#c2410c', '#0369a1', '#be185d', '#4d7c0f', '#a16207', '#475569'];
@@ -54,8 +54,9 @@
         fulfilOverride: '', diff: {}, params: {},
       },
       packaging: defaultPackaging(),
+      cut: { qty: '', spare: 2, bedM: 12, maxPly: 40, plyLoss: 4, rollM: 100, showPrice: false },
       meta: { customer: '', quoteNo: '', validDays: 30, leadTime: '确认订单后 25 天', payment: '30% 定金，70% 出货前付清', notes: '', showUsd: true },
-      ui: { hideOff: false, packTab: 'main', tab: 'price' },
+      ui: { hideOff: false, packTab: 'main', view: 'price', step: 1 },
     };
     Object.keys(T.DEFAULT_PARAMS).forEach((k) => (st.product.params[k] = clone(T.DEFAULT_PARAMS[k])));
     syncTemplate(st, true);
@@ -66,7 +67,7 @@
   function normalize(s) {
     const d = defaults();
     const st = Object.assign({}, d, s);
-    ['product', 'pricing', 'market', 'meta', 'ui'].forEach((k) => (st[k] = Object.assign({}, d[k], s[k] || {})));
+    ['product', 'pricing', 'market', 'meta', 'ui', 'cut'].forEach((k) => (st[k] = Object.assign({}, d[k], s[k] || {})));
     st.product.params = Object.assign({}, d.product.params, (s.product && s.product.params) || {});
     Object.keys(T.DEFAULT_PARAMS).forEach((k) => (st.product.params[k] = Object.assign({}, T.DEFAULT_PARAMS[k], st.product.params[k] || {})));
     st.market.diff = Object.assign({}, (s.market && s.market.diff) || {});
@@ -234,7 +235,9 @@
       `<ul>${parts.map((p) => `<li><b style="background:${p[2]}"></b>${p[0]} ${pct(p[1] / tot, 0)}</li>`).join('')}</ul>`;
 
     renderOrder();
+    renderSteps();
     renderMarket();
+    if (S.ui.view === 'cut') refreshCut();
     document.title = (S.name ? S.name + ' · ' : '') + '布艺算料核价';
   }
 
@@ -258,7 +261,8 @@
       ['总毛重 / 总体积', g.cartons ? `${fmt(g.totalKg, 1)} kg` : '—', g.cartons ? `${fmt(g.totalCbm, 2)} m³` : ''],
       ['单件包装费', cny(g.perUnitCost), `包材 ${cny(pos(pk.unit.price))} + 外箱 ${g.perCtn ? cny(pos(pk.carton.price) / g.perCtn) : '—'}`],
     ].map((x) => `<div><span>${x[0]}</span><b>${x[1]}</b><em>${x[2]}</em></div>`).join('');
-    const notes = g.warnings.map((w) => `<div class="alert warn">${esc(w)}</div>`);
+    const warns = g.warnings.map((w) => `<div class="alert warn">${esc(w)}</div>`);
+    const notes = [];
     if (g.suggest && g.perCtn > 0) {
       const o = g.suggest.outer.map((v) => Math.ceil(v));
       const [a, b, c] = g.outer;
@@ -268,7 +272,7 @@
         `（含壁厚和 1cm 松量${g.suggest.spare ? `，空 ${g.suggest.spare} 格` : ''}）。 <button class="btn ghost sm" data-act="pk-apply">用这个尺寸</button></div>`);
     }
     if (g.containers.length) notes.push(`<div class="alert tip"><b>整柜参考</b>${g.containers.map((c) => `${c.k} 约 ${c.ctns} 箱 / ${c.pcs} 件`).join('；')}（按经验可装体积粗估，实际以装柜为准）。</div>`);
-    $('#pkNotes').innerHTML = notes.join('');
+    $('#pkNotes').innerHTML = warns.join('') + tipsBox('pkg', notes, '条装箱建议');
     const u = pk.unit;
     out('mkPack', `${esc(u.kind || '单品包装')} ${pos(u.L)}×${pos(u.W)}×${pos(u.H)}cm，包材 ${pos(u.g)}g`);
   }
@@ -286,6 +290,182 @@
         <div class="hl"><dt>${P.vatRate}% 含税 + 运费总额</dt><dd>${cny(o.vat)} <small>${usd(o.vat / c.fx)}</small></dd></div>
         <div><dt>面料用量合计</dt><dd>${fmt(o.fabricM, 1)} 米</dd></div>
       </dl>`;
+  }
+
+  /* ---------------- 步骤条、看板摘要 ---------------- */
+  function renderSteps() {
+    const type = S.product.type, p = S.product.params[type], c = R.cost, g = R.pkg;
+    const used = R.fabrics.filter((f) => f.pieces);
+    const m = used.reduce((s, f) => s + f.pack.perUnitM, 0);
+    out('sum1', esc(SC.caption(type, p, T.TYPES[type].name)));
+    out('sum2', used.length ? `${fmt(m, 2)} 米/件 · 利用率 ${pct(used[0].pack.utilization, 0)}` : '还没有裁片');
+    out('sum3', `辅料 ${cny(c.accCost)} · 工序 ${cny(c.procCost)}`);
+    out('sum4', g.perCtn ? `${g.perCtn} 件/箱 · ${g.cartons} 箱` : '未装箱');
+    out('sum5', `普票 ${cny(c.plain)}`);
+    const P = S.pricing, o = R.order;
+    $('#orderMini').innerHTML = `<div class="order-h">订单合计 <span class="muted">${o.qty} 件</span></div><dl>
+      <div><dt>出厂总成本</dt><dd>${cny(o.cost)}</dd></div>
+      <div class="hl"><dt>${P.plainRate}% 普票总额</dt><dd>${cny(o.plain)}</dd></div>
+      <div class="hl"><dt>${P.vatRate}% 含税 + 运费总额</dt><dd>${cny(o.vat)}</dd></div></dl>`;
+    // 提醒只给条数和入口，不在看板上铺开
+    const items = [];
+    const w2 = used.reduce((s, f) => s + f.pack.warnings.length, 0);
+    const t2 = used.reduce((s, f) => s + f.hints.length, 0);
+    if (w2) items.push(`<button class="alert warn" data-step="2">第 2 步有 <b>${w2}</b> 条排料提醒 →</button>`);
+    if (g.warnings.length) items.push(`<button class="alert warn" data-step="4">第 4 步有 <b>${g.warnings.length}</b> 条装箱提醒 →</button>`);
+    if (t2) items.push(`<button class="alert tip" data-step="2">有 <b>${t2}</b> 条省料建议，可能降低面料成本 →</button>`);
+    $('#asideTips').innerHTML = items.join('');
+    $$('#steps button').forEach((b) => b.classList.toggle('warn', (+b.dataset.step === 2 && w2 > 0) || (+b.dataset.step === 4 && g.warnings.length > 0)));
+  }
+
+  function setView(v) {
+    S.ui.view = v;
+    $$('.views button').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
+    $$('.view').forEach((el) => (el.hidden = el.dataset.view !== v));
+    $('#mbar').hidden = v !== 'price';
+    if (v === 'cut') renderCut();
+    if (v === 'price') renderPack();
+    window.scrollTo({ top: 0 });
+  }
+  function setStep(n) {
+    S.ui.step = n;
+    $$('#steps button').forEach((b) => {
+      b.classList.toggle('on', +b.dataset.step === n);
+      b.classList.toggle('done', +b.dataset.step < n);
+    });
+    $$('section.step').forEach((el) => (el.hidden = +el.dataset.step !== n));
+    if (n === 2) renderPack();
+    const cur = $(`#steps button[data-step="${n}"]`);
+    if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }
+
+  /* ---------------- 下料表 ---------------- */
+  let CUT = null;
+  const cutQty = () => (pos(S.cut.qty) >= 1 ? Math.round(pos(S.cut.qty)) : R.pkg.qty);
+  function cutCompute() {
+    const qty = cutQty();
+    const P = CP.plan(S, Object.assign({}, S.cut, { qty }));
+    const pkg = PG.analyze(S.packaging, R.productG, qty);
+    P.pkg = pkg;
+    P.req = CP.requisition(S, R.accRows, pkg, P);
+    CUT = P;
+    return P;
+  }
+  const m2 = (v) => fmt(v, 2);
+  function rollText(f) {
+    const r = f.rolls;
+    if (!r) return S.cut.rollM > 0 ? '' : '未设卷长，按米采购';
+    if (r.n === 1) return `1 卷，拉 ${f.plies} 层，用 ${m2(r.lastUse)} 米，余 ${m2(r.lastLeft)} 米`;
+    const full = r.lastPlies === r.perRoll ? r.n : r.n - 1;
+    return `第 1~${full} 卷各拉 ${r.perRoll} 层（每卷用 ${m2(r.fullUse)} 米，余 ${m2(r.fullLeft)} 米）` +
+      (full < r.n ? `；第 ${r.n} 卷拉 ${r.lastPlies} 层（用 ${m2(r.lastUse)} 米，余 ${m2(r.lastLeft)} 米）` : '');
+  }
+  /* 层数相同的连续床次合并成一行：第 1~12 床 各 40 层 */
+  function layGroups(f) {
+    const out = [];
+    f.lays.forEach((l, j) => {
+      const g = out[out.length - 1];
+      if (g && g.plies === l.plies) { g.n++; g.to = j + 1; } else out.push({ plies: l.plies, sets: l.sets, m: l.m, n: 1, from: j + 1, to: j + 1 });
+    });
+    out.forEach((g) => (g.label = g.n > 1 ? `第 ${g.from}~${g.to} 床` : `第 ${g.from} 床`));
+    return out;
+  }
+  function cutFabricHtml(f, i, opts) {
+    const F = f.fabric, sp = S.cut.showPrice;
+    if (f.failed) return `<div class="cutf"><h3>${esc(F.name)}</h3>${f.warnings.map((w) => `<div class="alert warn">${esc(w)}</div>`).join('')}</div>`;
+    const svg = opts.print ? packSvg(f.pk, { width: 640, fabric: F, codes: CUT.codes, bare: true })
+      : packSvg(f.pk, { host: opts.host, fabric: F, codes: CUT.codes });
+    return `<div class="cutf" style="--c:${COLORS[i % COLORS.length]}">
+      <div class="cutf-h"><h3>${esc(F.name)}</h3><span class="muted">门幅 ${pos(F.width)}cm · 一床排 ${f.k} 套 · 每层 ${m2(f.plyCm / 100)} 米${sp ? ` · ${cny(f.price)}/米` : ''}</span></div>
+      <div class="stats cut-stats">
+        <div><span>面料用量</span><b>${fmt(f.totalM, 1)} 米</b><em>平均 ${fmt(f.perUnitM, 3)} 米/件</em></div>
+        <div><span>采购</span><b>${f.rolls ? `${f.rolls.n} 卷` : `${Math.ceil(f.totalM)} 米`}</b><em>${f.rolls ? `${f.rolls.buyM} 米，剩约 ${fmt(f.rolls.leftM, 1)} 米` : '未按卷算'}</em></div>
+        <div><span>拉布</span><b>${f.lays.length} 床 · ${f.plies} 层</b><em>实裁 ${f.cutSets} 套${f.extra > 0 ? `，多出 ${f.extra} 套` : ''}</em></div>
+        <div><span>裁片</span><b>${f.piecesTotal} 片</b><em>利用率 ${pct(f.pk.utilization)}</em></div>
+        ${sp ? `<div><span>面料金额</span><b>${cny(f.amount)}</b><em>按用量 ${fmt(f.totalM, 1)} 米</em></div>` : ''}
+      </div>
+      <div class="table-wrap"><table class="grid ct"><thead><tr><th>编号</th><th>裁片</th><th class="r">下料尺寸 cm</th><th>纹路</th><th class="r">每套</th><th class="r">每床每层</th><th class="r">需要</th><th class="r">实裁</th></tr></thead><tbody>
+      ${f.rows.map((r) => `<tr><td><b class="code">${r.code}</b></td><td>${esc(r.name)}${r.split ? ` <span class="badge warn">拆 ${r.split} 片拼接</span>` : ''}${r.shape === 'circle' ? ' <span class="badge">圆片</span>' : ''}</td>
+        <td class="r mono">${cm(r.cutA)} × ${cm(r.cutB)}</td><td>${r.grain}</td><td class="r mono">${r.perSet}</td><td class="r mono">${r.perMarker}</td><td class="r mono">${r.need}</td><td class="r mono"><b>${r.cut}</b></td></tr>`).join('')}
+      </tbody><tfoot><tr><td colspan="6">合计</td><td class="r mono">${f.rows.reduce((s, r) => s + r.need, 0)}</td><td class="r mono"><b>${f.piecesTotal}</b></td></tr></tfoot></table></div>
+      <h4>唛架图 <span class="muted small">一层 ${f.k} 套，唛架长 ${m2(f.pk.markerLen / 100)} 米 + 头尾余量 ${pos(S.cut.plyLoss)}cm</span></h4>
+      <div class="svg-wrap">${svg}</div>
+      <h4>分床计划</h4>
+      <div class="table-wrap"><table class="grid ct lays"><thead><tr><th>床次</th><th class="r">每床层数</th><th class="r">出套数</th><th class="r">用布</th></tr></thead><tbody>
+      ${layGroups(f).map((g) => `<tr><td>${g.label}</td><td class="r mono">${g.plies} 层${g.n > 1 ? ' × ' + g.n : ''}</td><td class="r mono">${g.sets * g.n} 套</td><td class="r mono">${fmt(g.m * g.n, 1)} 米</td></tr>`).join('')}
+      </tbody><tfoot><tr><td>合计</td><td class="r mono">${f.plies} 层</td><td class="r mono">${f.cutSets} 套</td><td class="r mono">${fmt(f.totalM, 1)} 米</td></tr></tfoot></table></div>
+      <p class="small roll">${rollText(f)}${f.rolls ? '。一层布不跨卷接，卷尾不够一层的布留作补片。' : ''}</p>
+      ${f.warnings.map((w) => `<div class="alert warn">${esc(w)}</div>`).join('')}
+    </div>`;
+  }
+  function reqHtml() {
+    const sp = S.cut.showPrice, rows = CUT.req;
+    return `<div class="table-wrap"><table class="grid ct"><thead><tr><th>类别</th><th>名称</th><th>规格</th><th class="r">单件用量</th><th class="r">领料数量</th>${sp ? '<th class="r">单价</th><th class="r">金额</th>' : ''}<th>备注</th></tr></thead><tbody>
+      ${rows.map((r) => `<tr><td>${r.kind}</td><td>${esc(r.name)}</td><td>${esc(r.spec || '')}</td><td class="r mono">${r.kind === '包材' && r.name === '外箱' ? '—' : fmt(r.per, 3).replace(/\.?0+$/, '')} ${r.kind === '包材' && r.name === '外箱' ? '' : r.unit}</td>
+        <td class="r mono"><b>${r.unit === '米' ? fmt(r.qty, 1) : r.qty}</b> ${r.unit}</td>${sp ? `<td class="r mono">${cny(r.price)}</td><td class="r mono">${cny(r.amount)}</td>` : ''}<td class="muted small">${esc(r.note || (r.kind === '辅料' ? `按 ${CUT.sets} 套` : ''))}</td></tr>`).join('')}
+      </tbody></table></div>`;
+  }
+  function renderCut() {
+    if (S.ui.view !== 'cut') return;
+    const P = cutCompute();
+    const q = $('#cutQty');
+    if (q) q.placeholder = String(R.pkg.qty);
+    out('cutTitle', `· ${esc(S.name || T.TYPES[S.product.type].name)}`);
+    out('cutQtyNote', `生产 ${P.qty} 件${pos(S.cut.qty) >= 1 ? '' : '（跟随核价的产品总数量，可在上面改）'}，加 ${P.spare}% 备品共 ${P.sets} 套。`);
+    const sp = S.cut.showPrice;
+    const fabAmt = P.fabrics.reduce((s, f) => s + (f.amount || 0), 0), reqAmt = P.req.reduce((s, r) => s + r.amount, 0);
+    const est = R.fabrics.reduce((s, f) => s + f.pack.perUnitM, 0);
+    const act = P.fabrics.reduce((s, f) => s + (f.cutSets ? f.totalM / f.cutSets : 0), 0);
+    let h = `<div class="stats cut-sum">
+      <div><span>生产数量</span><b>${P.qty} 件</b><em>含备品 ${P.sets} 套</em></div>
+      <div><span>裁片总数</span><b>${P.piecesTotal} 片</b><em>${P.fabrics.length} 种面料</em></div>
+      <div><span>面料合计</span><b>${fmt(P.totalM, 1)} 米</b><em>${P.rolls ? `采购 ${P.rolls} 卷` : '按米采购'}</em></div>
+      <div><span>拉布</span><b>${P.lays} 床</b><em>裁床 ${pos(S.cut.bedM)} 米 · 最多 ${P.maxPly} 层</em></div>
+      ${sp ? `<div><span>物料金额</span><b>${cny(fabAmt + reqAmt)}</b><em>面料 ${cny(fabAmt)} + 辅料包材 ${cny(reqAmt)}</em></div>` : ''}
+    </div>`;
+    if (est > 0 && Math.abs(act - est) / est > 0.02) {
+      h += `<div class="alert ${act > est ? 'warn' : 'tip'}"><b>和核价对比</b>核价按 ${S.nest} 件同床算单耗 ${fmt(est, 3)} 米/件，下料表按裁床实际排是 ${fmt(act, 3)} 米/套（含每层头尾余量，不含备品），` +
+        (act > est ? '比核价多，报价可能偏低，建议回核价第 5 步调高损耗。' : '比核价省，核价偏保守。') + '</div>';
+    }
+    h += P.fabrics.map((f, i) => cutFabricHtml(f, i, { host: $('#cutOut') })).join('');
+    h += `<div class="cutf"><div class="cutf-h"><h3>辅料与包材领料</h3><span class="muted">辅料按 ${P.sets} 套（含备品），包材按 ${P.qty} 件</span></div>${reqHtml()}</div>`;
+    $('#cutOut').innerHTML = h;
+  }
+  const refreshCut = debounce(renderCut, 250);
+
+  function cutPrintHtml() {
+    const P = cutCompute();
+    const t = T.TYPES[S.product.type];
+    return `<div class="doc cutdoc"><h1>下 料 单</h1>
+      <table class="kv"><tr><th>款式</th><td>${esc(S.name || t.name)}</td><th>日期</th><td>${new Date().toLocaleDateString('zh-CN')}</td></tr>
+      <tr><th>尺寸</th><td>${esc(SC.caption(S.product.type, S.product.params[S.product.type], t.name))}</td><th>数量</th><td>${P.qty} 件（含 ${P.spare}% 备品共 ${P.sets} 套）</td></tr>
+      <tr><th>裁床</th><td>${pos(S.cut.bedM)} 米，每床最多 ${P.maxPly} 层</td><th>合计</th><td>面料 ${fmt(P.totalM, 1)} 米${P.rolls ? ` / ${P.rolls} 卷` : ''}，裁片 ${P.piecesTotal} 片，${P.lays} 床</td></tr></table>
+      ${P.fabrics.map((f, i) => cutFabricHtml(f, i, { print: true })).join('')}
+      <div class="cutf"><div class="cutf-h"><h3>辅料与包材领料</h3></div>${reqHtml()}</div>
+      <p class="sign">裁床：＿＿＿＿＿　　仓库发料：＿＿＿＿＿　　质检：＿＿＿＿＿</p></div>`;
+  }
+
+  function cutXlsx() {
+    const P = cutCompute(), sp = S.cut.showPrice;
+    const H = (v) => ({ v, s: 1 }), M = (v) => ({ v: r2(v), s: 2 });
+    const rows = [[{ v: '下料表', s: 5 }], ['款式', S.name], ['尺寸', SC.caption(S.product.type, S.product.params[S.product.type], T.TYPES[S.product.type].name)],
+      ['生产数量', `${P.qty} 件，备品 ${P.spare}%，共 ${P.sets} 套`], ['裁床', `${pos(S.cut.bedM)} 米，每床最多 ${P.maxPly} 层，每层余量 ${pos(S.cut.plyLoss)} cm`],
+      ['面料合计', `${r2(P.totalM)} 米${P.rolls ? `，${P.rolls} 卷` : ''}`], []];
+    P.fabrics.forEach((f) => {
+      if (f.failed) return;
+      rows.push([H(f.fabric.name), `门幅 ${pos(f.fabric.width)}cm，一床排 ${f.k} 套，每层 ${r2(f.plyCm / 100)} 米`]);
+      rows.push([H('编号'), H('裁片'), H('下料长 cm'), H('下料宽 cm'), H('纹路'), H('每套'), H('每床每层'), H('需要'), H('实裁')]);
+      f.rows.forEach((r) => rows.push([r.code, r.name + (r.split ? `（拆 ${r.split} 片）` : ''), r2(r.cutA), r2(r.cutB), r.grain, r.perSet, r.perMarker, r.need, r.cut]));
+      rows.push([H('床次'), H('每床层数'), H('出套数'), H('用布 米')]);
+      layGroups(f).forEach((g) => rows.push([`${g.label}${g.n > 1 ? `（${g.n} 床）` : ''}`, g.n > 1 ? `各 ${g.plies}` : g.plies, g.sets * g.n, r2(g.m * g.n)]));
+      rows.push(['合计', f.plies, f.cutSets, r2(f.totalM)]);
+      rows.push(['采购', rollText(f)]);
+      if (sp) rows.push(['面料金额', M(f.amount)]);
+      rows.push([]);
+    });
+    rows.push([H('辅料与包材'), H('名称'), H('规格'), H('单件用量'), H('领料数量'), H('单位')].concat(sp ? [H('单价'), H('金额')] : []));
+    P.req.forEach((r) => rows.push([r.kind, r.name, r.spec || '', r.name === '外箱' ? '' : r2(r.per), r.qty, r.unit].concat(sp ? [M(r.price), M(r.amount)] : [])));
+    return { name: '下料表', cols: [14, 26, 12, 12, 16, 8, 10, 10, 10], rows };
   }
 
   function renderFabricOutputs() {
@@ -312,10 +492,10 @@
       ['面料净重', `${Math.round(F.weightG)} g`, '按净面积 × 克重'],
     ].map((s) => `<div><span>${s[0]}</span><b>${s[1]}</b><em>${s[2]}</em></div>`).join('');
     $('#packSvg').innerHTML = packSvg(p);
+    const warns = p.warnings.map((w) => `<div class="alert warn">${esc(w)}</div>`);
     const notes = [];
-    p.warnings.forEach((w) => notes.push(`<div class="alert warn">${esc(w)}</div>`));
     if (S.nest === 1 && p.perUnitM < 1.5 && p.utilization < 0.88)
-      notes.push('<div class="alert tip"><b>小件提示</b>单件单独排料会多算用布。大货一般多件同床裁，把上面的“同床件数”改成 5~10，就能看到批量平均单耗。</div>');
+      notes.push('<div class="alert tip"><b>小件提示</b>单件单独排料会多算用布。大货一般多件同床裁：在下面“更多设置”把单耗口径改成 5~10 件同床，或到“下料表”看按裁床排的实际用布。</div>');
     F.hints.forEach((h, i) => {
       if (h.kind === 'width') {
         notes.push(`<div class="alert tip"><b>换门幅</b>改用门幅 ≥ <b>${h.needW}cm</b> 的布（当前 ${p.width}cm），${esc(h.names.join('、'))}每排可放 ${h.perRow} 片：` +
@@ -327,14 +507,26 @@
         ` 后每排可放 ${h.perRow} 片：单件省 <b>${fmt(h.savedM, 2)} 米</b>（${pct(h.savedPct, 0)}，约 ${cny(h.savedM * F.price)}），利用率升到 ${pct(h.newUtil)}。` +
         ` <button class="btn ghost sm" data-hint="${F.id}:${i}">按此修改裁片</button></div>`);
     });
-    $('#packNotes').innerHTML = notes.join('');
+    $('#packNotes').innerHTML = warns.join('') + tipsBox('pack', notes, '条省料建议');
   }
 
-  function packSvg(p) {
+  /* 建议默认收起，只显示条数；展开状态在重算时保留 */
+  const tipsOpen = new Set();
+  function tipsBox(key, list, label) {
+    if (!list.length) return '';
+    return `<details class="tips" data-tips="${key}" ${tipsOpen.has(key) ? 'open' : ''}><summary><b>${list.length}</b> ${label}</summary>${list.join('')}</details>`;
+  }
+  document.addEventListener('toggle', (e) => {
+    const k = e.target.dataset && e.target.dataset.tips;
+    if (k) { if (e.target.open) tipsOpen.add(k); else tipsOpen.delete(k); }
+  }, true);
+
+  function packSvg(p, o = {}) {
     if (!p.placements.length) return '<p class="muted pad">没有可排的裁片。</p>';
-    const host = $('#packSvg');
-    const avail = Math.max(240, (host.clientWidth || 700) - 26);
-    const Lc = p.length, Wc = p.width, top = pos(getFab(S.ui.packTab).selvedge) / 2;
+    const host = o.host || $('#packSvg');
+    const avail = o.width || Math.max(240, (host.clientWidth || 700) - 26);
+    const codes = o.codes || null;
+    const Lc = Math.max(p.length, p.markerLen), Wc = p.width, top = pos((o.fabric || getFab(S.ui.packTab)).selvedge) / 2;
     const k = Math.max(avail / (Lc + 40), 0.3);
     const padL = 30, padT = 18;
     const W = Math.ceil((Lc + 10) * k + padL), H = Math.ceil(Wc * k + padT + 8);
@@ -361,7 +553,8 @@
       else if (seam > 1.5 && w > 2 * seam && h > 2 * seam) s += `<rect x="${x + seam}" y="${y + seam}" width="${w - 2 * seam}" height="${h - 2 * seam}" fill="none" stroke="#64748b" stroke-width="0.6" stroke-dasharray="3 2"/>`;
       if (w > 46 && h > 22) {
         const fs = Math.max(9, Math.min(13, Math.min(w / 9, h / 3.2)));
-        const name = r.name.length > Math.floor(w / fs) ? r.name.slice(0, Math.max(2, Math.floor(w / fs) - 1)) + '…' : r.name;
+        const label = codes ? `${codes[r.id] || ''} ${r.name}` : r.name;
+        const name = label.length > Math.floor(w / fs) ? label.slice(0, Math.max(2, Math.floor(w / fs) - 1)) + '…' : label;
         s += `<text x="${x + w / 2}" y="${y + h / 2 - (h > 40 ? 3 : -3)}" font-size="${fs}" fill="#0f172a" text-anchor="middle">${esc(name)}${r.panel ? ' ' + r.panel : ''}</text>`;
         if (h > 40) s += `<text x="${x + w / 2}" y="${y + h / 2 + fs}" font-size="${fs - 2}" fill="#475569" text-anchor="middle">${cm(r.a)}×${cm(r.b)}${r.rot ? ' ↻' : ''}</text>`;
       }
@@ -369,6 +562,7 @@
     });
     s += `<line x1="${X(p.markerLen)}" y1="${padT - 2}" x2="${X(p.markerLen)}" y2="${padT + Wc * k + 2}" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="5 3"/>`;
     s += `</svg>`;
+    if (o.bare) return s;
     return s + `<div class="legend muted small">斜线 = 余料（含布边）；虚线框 = 缝份线；↻ = 旋转 90°；红线 = 断布位置。鼠标悬停看裁片详情。</div>`;
   }
 
@@ -511,10 +705,15 @@
           <label class="f"><span>门幅</span><span class="in">${inp(`fabrics.${i}.width`, f.width)}<i>cm</i></span></label>
           <label class="f"><span>单价</span><span class="in">${inp(`fabrics.${i}.price`, f.price)}<i>元/米</i></span></label>
           <label class="f"><span>克重</span><span class="in">${inp(`fabrics.${i}.gsm`, f.gsm)}<i>g/㎡</i></span></label>
-          <label class="f"><span>布边（两侧合计）</span><span class="in">${inp(`fabrics.${i}.selvedge`, f.selvedge)}<i>cm</i></span></label>
-          <label class="f"><span>缩水 经/纬</span><span class="in two">${inp(`fabrics.${i}.shrinkL`, f.shrinkL)}${inp(`fabrics.${i}.shrinkW`, f.shrinkW)}<i>%</i></span></label>
-          <label class="f"><span>断布头尾损耗</span><span class="in">${inp(`fabrics.${i}.endLoss`, f.endLoss)}<i>cm/床</i></span></label>
         </div>
+        <details class="fmore" data-tips="fab-${f.id}" ${tipsOpen.has('fab-' + f.id) ? 'open' : ''}>
+          <summary>更多：布边、缩水、断布损耗</summary>
+          <div class="fabric-b">
+            <label class="f"><span>布边（两侧合计）</span><span class="in">${inp(`fabrics.${i}.selvedge`, f.selvedge)}<i>cm</i></span></label>
+            <label class="f"><span>缩水 经/纬</span><span class="in two">${inp(`fabrics.${i}.shrinkL`, f.shrinkL)}${inp(`fabrics.${i}.shrinkW`, f.shrinkW)}<i>%</i></span></label>
+            <label class="f"><span>断布头尾损耗</span><span class="in">${inp(`fabrics.${i}.endLoss`, f.endLoss)}<i>cm/床</i></span></label>
+          </div>
+        </details>
       </div>`).join('');
     const sel = $('#fabricLib');
     sel.innerHTML = '<option value="">+ 从面料参考库添加…</option>' +
@@ -597,8 +796,9 @@
 
   function renderAll() {
     renderTypes(); renderParams(); renderFabrics(); renderPieces(); renderAccs(); renderProcs(); renderPlatform(); bindStatic();
-    setTab(S.ui.tab || 'price', false);
     recompute(true);
+    setStep(S.ui.step || 1);
+    setView(S.ui.view || 'price');
   }
 
   /* ---------------- 重算调度 ---------------- */
@@ -680,7 +880,7 @@
   });
 
   document.addEventListener('click', (e) => {
-    const b = e.target.closest('button, a[data-tab]');
+    const b = e.target.closest('button');
     if (!b) {
       if (!e.target.closest('.menu')) $$('.menu-list').forEach((m) => (m.hidden = true));
       return;
@@ -694,7 +894,13 @@
       recompute(true);
       return;
     }
-    if (d.tab) { e.preventDefault(); setTab(d.tab, true); return; }
+    if (d.view) { $$('.menu-list').forEach((m) => (m.hidden = true)); setView(d.view); return; }
+    if (d.step) {
+      if (S.ui.view !== 'price') setView('price');
+      setStep(+d.step);
+      if (!b.closest('#steps')) window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     if (d.pack) { S.ui.packTab = d.pack; renderPack(); return; }
     if (d.unlock) { const p = S.pieces.find((x) => x.id === d.unlock); p.locked = false; syncTemplate(S, false); renderPieces(); recompute(true); return; }
     if (d.delPiece) { S.pieces = S.pieces.filter((x) => x.id !== d.delPiece); renderPieces(); recompute(true); return; }
@@ -719,7 +925,7 @@
       const rc = rowCalc(B[+d.bLoad]);
       if (!rc) { toast('先把尺寸补全'); return; }
       if (JSON.stringify(S) !== savedSnapshot && !confirm('当前方案有未保存的修改，确定载入这个识别结果？')) return;
-      S = normalize(rc.st); savedSnapshot = ''; renderAll();
+      S = normalize(rc.st); S.ui.view = 'price'; S.ui.step = 1; savedSnapshot = ''; renderAll();
       window.scrollTo({ top: 0, behavior: 'smooth' });
       toast(`已载入「${S.name}」，确认无误后点“保存”存入方案库`);
       return;
@@ -760,9 +966,9 @@
       case 'b-save-all': batchSaveAll(); break;
       case 'b-clear': if (confirm('清空全部识别结果？')) { B = []; saveBatch(); renderBatch(); } break;
       case 'ai-prompt': copy(aiPrompt(), '提示词已复制，粘贴到 Claude、Gemini 等 AI 即可'); break;
-      case 'to-aside': setTab(S.ui.tab, true); break;
+      case 'to-aside': setView('price'); $('#aside').scrollIntoView({ behavior: 'smooth', block: 'start' }); break;
       case 'save': saveToLib(); break;
-      case 'new': if (confirm('新建方案？当前方案如果没保存到方案库，会被覆盖。')) { S = defaults(); savedSnapshot = JSON.stringify(S); renderAll(); toast('已新建'); } break;
+      case 'new': if (confirm('新建方案？当前方案如果没保存到方案库，会被覆盖。')) { S = defaults(); savedSnapshot = JSON.stringify(S); $('#dlgLib').close(); renderAll(); toast('已新建'); } break;
       case 'library': openLib(); break;
       case 'backup': backup(); break;
       case 'xlsx': exportXlsx(); break;
@@ -773,19 +979,12 @@
         bindStatic(); $('#dlgQuote').showModal(); break;
       case 'do-print-quote': setTimeout(() => printDoc('quote'), 50); break;
       case 'print-cost': $$('.menu-list').forEach((m) => (m.hidden = true)); printDoc('cost'); break;
+      case 'print-cut': $$('.menu-list').forEach((m) => (m.hidden = true)); printDoc('cut'); break;
+      case 'cut-xlsx':
+        U.download(`${S.name || '方案'}-下料表-${new Date().toISOString().slice(0, 10)}.xlsx`, XLSX.build([cutXlsx()]));
+        toast('已导出下料表'); break;
     }
   });
-
-  function setTab(tab, scroll) {
-    S.ui.tab = tab;
-    $$('.aside-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
-    $$('.pane').forEach((p) => (p.hidden = p.dataset.pane !== tab));
-    if (scroll) {
-      const a = $('#aside');
-      if (window.matchMedia('(max-width: 1080px)').matches) a.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      else a.scrollTop = 0;
-    }
-  }
 
   function applyHint(ref) {
     const [fid, idx] = ref.split(':');
@@ -946,10 +1145,11 @@
       { name: '成本核算表', cols: [30, 28, 12, 12, 10, 14], rows: cost },
       { name: '对外报价单', cols: [18, 46], rows: quote },
       { name: '裁片明细', cols: [22, 22, 10, 10, 8, 8, 10, 10, 12], rows: pieces },
+      cutXlsx(),
       { name: '跨境测算', cols: [28, 14, 10, 60], rows: mk },
     ]);
     U.download(`${S.name || '核价方案'}-${new Date().toISOString().slice(0, 10)}.xlsx`, blob);
-    toast('已导出 Excel：成本核算表、对外报价单、裁片明细、跨境测算');
+    toast('已导出 Excel：成本核算表、对外报价单、裁片明细、下料表、跨境测算');
   }
 
   function quoteRows() {
@@ -979,7 +1179,8 @@
   function printDoc(kind) {
     const c = R.cost, P = S.pricing;
     let h = '';
-    if (kind === 'quote') {
+    if (kind === 'cut') h = cutPrintHtml();
+    else if (kind === 'quote') {
       const rows = quoteRows();
       h = `<div class="doc"><h1>${esc(rows[0][0])}</h1><div class="schemp">${$('#schemSvg').innerHTML}<div>${esc(SC.caption(S.product.type, S.product.params[S.product.type], T.TYPES[S.product.type].name))}</div></div><table>${rows.slice(1).map((r) => r.length ? `<tr><th>${esc(r[0])}</th><td>${esc(r[1] || '')}</td></tr>` : '<tr class="gap"><td colspan="2"></td></tr>').join('')}</table>
         <p class="sign">报价方（盖章）：＿＿＿＿＿＿＿　　　客户确认：＿＿＿＿＿＿＿</p></div>`;
@@ -1244,7 +1445,7 @@
       if (!files.length) return;
       const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, '');
       addFiles(files.map((f, i) => new File([f], `粘贴截图-${stamp}${i ? '-' + i : ''}.png`, { type: f.type })));
-      $('#m8').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (S.ui.view !== 'batch') setView('batch');
     });
     $('#bResult').addEventListener('input', (e) => {
       const k = e.target.dataset.b;
