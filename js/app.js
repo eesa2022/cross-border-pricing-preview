@@ -45,7 +45,7 @@
         { id: uid('p'), on: false, cat: '前期', name: '开版 / 模具', mode: 'amort', rate: 600, qty: 0, note: '刀模、制版，按订单量分摊' },
       ],
       pricing: {
-        orderQty: 500, wasteRate: 3, wasteScope: 'material', profitMode: 'markup', profitValue: 18, freight: 1.5,
+        orderQty: 500, wasteRate: 3, wasteScope: 'material', profitMode: 'markup', profitValue: 35, freight: 1.5,
         taxMode: 'multiply', freightInVat: true, plainRate: 1, vatRate: 10, usdRate: 7.1,
       },
       market: {
@@ -219,6 +219,8 @@
     out('vatLabelShort', `${P.vatRate}% 含税运`);
     out('plain', cny(c.plain));
     out('vat', cny(c.vat));
+    out('untaxedUnit', cny(c.untaxed));
+    out('untaxedUsd', usd(c.usd.untaxed) + ' USD');
     out('plainUsd', usd(c.usd.plain) + ' USD');
     out('vatUsd', usd(c.usd.vat) + ' USD');
     out('plainF', `${c.formula.plain} · 税点 ${cny(c.plainTax)}`);
@@ -305,6 +307,7 @@
     const P = S.pricing, o = R.order;
     $('#orderMini').innerHTML = `<div class="order-h">订单合计 <span class="muted">${o.qty} 件</span></div><dl>
       <div><dt>出厂总成本</dt><dd>${cny(o.cost)}</dd></div>
+      <div><dt>未税利润价合计</dt><dd>${cny(o.untaxed)}</dd></div>
       <div class="hl"><dt>${P.plainRate}% 普票总额</dt><dd>${cny(o.plain)}</dd></div>
       <div class="hl"><dt>${P.vatRate}% 含税 + 运费总额</dt><dd>${cny(o.vat)}</dd></div></dl>`;
     // 提醒只给条数和入口，不在看板上铺开
@@ -1066,12 +1069,14 @@
 
   /* ---------------- 汇率、复制、提示 ---------------- */
   async function fetchFx() {
+    const pricing = S.pricing, previous = pricing.usdRate;
     out('fxNote', '获取中…');
     try {
       const r = await fetch('https://open.er-api.com/v6/latest/USD', { cache: 'no-store' });
       const j = await r.json();
       const v = j && j.rates && j.rates.CNY;
-      if (!v) throw new Error('无数据');
+      if (!r.ok || !Number.isFinite(v) || v <= 0) throw new Error('无数据');
+      if (pricing !== S.pricing || pricing.usdRate !== previous) return;
       S.pricing.usdRate = Math.round(v * 10000) / 10000;
       bindStatic(); recompute(true);
       out('fxNote', `已更新为 ${S.pricing.usdRate}（来源 open.er-api.com，${new Date(j.time_last_update_unix * 1000).toLocaleDateString('zh-CN')}）`);
@@ -1471,4 +1476,5 @@
   S.accessories.forEach((a) => { if (a.auto && a.autoOn == null) a.autoOn = true; });
   renderAll();
   initBatch();
+  fetchFx();
 })();
