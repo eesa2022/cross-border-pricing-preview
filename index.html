@@ -94,6 +94,10 @@
       <button class="btn ghost sm" data-act="add-fabric">+ 自定义面料</button>
     </div>
 
+    <details class="catalog"><summary>管理面料库 · 自动保存到本机</summary>
+      <div class="table-wrap"><table class="grid"><thead><tr><th>面料名称</th><th>颜色 / 色号</th><th>门幅 cm</th><th>元/米</th><th>克重 g/㎡</th><th></th></tr></thead><tbody id="fabricRows"></tbody></table></div>
+      <button class="btn sm" data-act="library-add">＋ 新增库内面料</button>
+    </details>
     <h3 class="sub">排料结果</h3>
     <div class="tabs" id="packTabs"></div>
     <div class="stats" id="packStats"></div>
@@ -139,8 +143,10 @@
       </table>
     </div>
     <div class="row-inline">
+      <label class="check"><input type="checkbox" id="hideAcc">自动隐藏未启用辅料</label>
       <button class="btn ghost sm" data-act="add-acc">+ 自定义辅料</button>
       <span class="chips" id="accLib"></span>
+      <details style="width:100%"><summary>我的辅料 · 自动保存到本机</summary><div class="chips" id="savedAcc"></div></details>
     </div>
 
     <header class="card-h gap">
@@ -463,7 +469,7 @@
 <div id="toast" role="status"></div>
 
 <script src="js/util.js"></script>
-<script src="js/outline.js?v=drag1"></script>
+<script src="js/outline.js?v=library2"></script>
 <script src="js/templates.js?v=shape1"></script>
 <script src="js/schematic.js?v=shape1"></script>
 <script src="js/packing.js"></script>
@@ -473,6 +479,6 @@
 <script src="js/pricing.js"></script>
 <script src="js/market.js"></script>
 <script src="js/xlsx.js"></script>
-<script src="js/app.js?v=drag1"></script>
+<script src="js/app.js?v=library2"></script>
 </body>
 </html>

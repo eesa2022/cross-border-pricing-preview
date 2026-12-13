@@ -42,17 +42,17 @@
 
   function draw(p, frame = measure(p)) {
     const m=frame, scale=Math.min(240/m.width,135/m.height);
-    const points = p.mode === "custom" ? p.preview || parse(p.coords) : m.points;
+    const points = p.preview || measure(p).points;
     const pts=points.map(([x,y])=>[160+(x-m.x-m.width/2)*scale,100+(y-m.y-m.height/2)*scale]);
-    const editable = p.mode === 'custom';
+    const editable = true;
     const edges = editable ? pts.map(([x,y], i) => {
       const j = (i+1) % pts.length;
       const [u,v] = pts[j];
       const length = Math.hypot(points[j][0]-points[i][0], points[j][1]-points[i][1]);
       return `<g transform="translate(${(x+u)/2} ${(y+v)/2})">
         <text y="-11" text-anchor="middle" font-size="10" fill="#1e40af" stroke="white" stroke-width="3" paint-order="stroke">${+length.toFixed(1)}</text>
-        <g data-edge="${i}" style="cursor:grab"><circle r="7" fill="white" stroke="#365de0"/>
-        <path d="M-3 0H3M0 -3V3" stroke="#365de0" stroke-width="1.5"/></g></g>`;
+        ${p.mode === "custom" ? `<g data-edge="${i}" style="cursor:grab"><circle r="7" fill="white" stroke="#365de0"/>
+        <path d="M-3 0H3M0 -3V3" stroke="#365de0" stroke-width="1.5"/></g>` : ""}</g>`;
     }).join('') : '';
     const handles = pts.map(([x,y],i)=>`<g transform="translate(${x} ${y})" ${editable ? 'data-point="'+i+'" style="cursor:grab"' : ''}>
       <circle r="10" fill="#0f766e" stroke="white" stroke-width="1.5"/>
@@ -88,6 +88,24 @@
       const dx = event.clientX-x, dy = event.clientY-y;
       if (!drag.moved && Math.hypot(dx,dy)<3) return;
       drag.moved = true;
+      if (p.mode === 'tee') {
+        const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+        let [left, right, top, bottom] = [0, frame.width, 0, frame.height];
+        let innerLeft = frame.left, innerRight = frame.left + frame.stem, depth = frame.depth;
+        const xNew = Math.round(origin[0]+dx/pixels);
+        const yNew = Math.round(origin[1]+dy/pixels);
+        if (i === 0 || i === 7) left = Math.min(xNew, innerLeft - 1);
+        if (i === 1 || i === 2) right = Math.max(xNew, innerRight + 1);
+        if (i === 3 || i === 4) innerRight = clamp(xNew, innerLeft + 1, right - 1);
+        if (i === 5 || i === 6) innerLeft = clamp(xNew, left + 1, innerRight - 1);
+        if (i < 2) top = Math.min(yNew, depth - 1);
+        else if (i === 4 || i === 5) bottom = Math.max(yNew, depth + 1);
+        else depth = clamp(yNew, 1, bottom - 1);
+        drag.tee = {L:right-left, W:bottom-top, depth:depth-top, left:innerLeft-left, stem:innerRight-innerLeft};
+        const preview = measure({...p,...drag.tee}).points.map(([x,y])=>[x+left,y+top]);
+        host.innerHTML = draw({...p,preview},frame);
+        return;
+      }
       points[i] = [Math.round(origin[0]+dx/pixels), Math.round(origin[1]+dy/pixels)];
       host.innerHTML = draw({...p,preview:points},frame);
     };
@@ -96,7 +114,7 @@
       const last = drag;
       drag = null;
       host.innerHTML = draw(p);
-      if (last.moved) commit(last.points.join('\n'));
+      if (last.moved) commit(last.tee || last.points.join('\n'));
     };
     host.onpointercancel = host.onlostpointercapture = event => {
       if (drag && drag.id === event.pointerId) {

@@ -6,12 +6,14 @@
   const PG = window.Packing, SC = window.Schematic, VI = window.Vision, CP = window.CutPlan;
 
   const KEY_CUR = 'cbp2.current', KEY_LIB = 'cbp2.schemes';
+  const fabricLibrary = store.get('cbp2.fabricLibrary', clone(T.FABRIC_LIB));
+  const customAcc = store.get('cbp2.customAcc', []);
   const COLORS = ['#0f766e', '#7c3aed', '#c2410c', '#0369a1', '#be185d', '#4d7c0f', '#a16207', '#475569'];
   const PIECE_FILL = ['#ccfbf1', '#ede9fe', '#ffedd5', '#e0f2fe', '#fce7f3', '#ecfccb', '#fef9c3', '#e2e8f0', '#d1fae5', '#fae8ff'];
 
   /* ---------------- 默认方案 ---------------- */
   function fabricFrom(lib, id) {
-    return { id: id || uid('f'), name: lib.name, width: lib.width, price: lib.price, gsm: lib.gsm, selvedge: 2, shrinkL: 0, shrinkW: 0, endLoss: 0 };
+    return { id: id || uid('f'), name: lib.name, color: lib.color || '', width: lib.width, price: lib.price, gsm: lib.gsm, selvedge: 2, shrinkL: 0, shrinkW: 0, endLoss: 0 };
   }
   function defaultPackaging() {
     return {
@@ -24,7 +26,7 @@
     const st = {
       v: 2, id: uid('s'), name: '户外家具防水罩 180×120×74', updated: Date.now(),
       product: { type: 'rect', params: {}, seam: 1.5, rotate: true },
-      fabrics: [fabricFrom(T.FABRIC_LIB[0], 'main')],
+      fabrics: [fabricFrom(fabricLibrary[0] || T.FABRIC_LIB[0], 'main')],
       pieces: [],
       nest: 1,
       accessories: [
@@ -695,8 +697,16 @@
     });
     if (t.toggles) h += `<div class="f wide"><span>结构开关</span><div class="toggles">${t.toggles.map(([k, l]) =>
       `<label class="check"><input type="checkbox" data-k="product.params.${type}.${k}" ${p[k] ? 'checked' : ''}> ${l}</label>`).join('')}</div></div>`;
-    h += '<div class="dims">' + t.fields.filter((f) => show(f[2])).map(([k, label]) =>
+    const tee = type === 'irregular' && p.mode === 'tee';
+    const fieldsHtml = fields => '<div class="dims">' + fields.map(([k, label]) =>
       `<label class="f"><span>${label}</span><span class="in">${inp(`product.params.${type}.${k}`, p[k])}<i>cm</i></span></label>`).join('') + '</div>';
+    const visible = t.fields.filter(f => show(f[2]));
+    if (tee) {
+      h += fieldsHtml(visible.slice(-2));
+      h += `<div class="f wide">拖动绿色编号点调整 T 型，边长单位为厘米。
+        <button type="button" class="btn sm" id="undoT" disabled>撤销上一步</button></div>
+        <details style="grid-column:1/-1"><summary>详细调整参数</summary>${fieldsHtml(visible.slice(0,-2))}</details>`;
+    } else h += fieldsHtml(visible);
     if (type === 'irregular') {
       if (p.mode === 'custom') h += `<div class="f wide"><b>直接拖动图上的绿色编号点</b>
         <p class="note">拖动边上的 ＋ 增加拐角。边长单位为厘米，松手后自动核价。</p>
@@ -707,6 +717,23 @@
       h += '<p class="note wide" id="shapeNote"></p><p class="note wide">顶面按外接矩形备料，沿轮廓修裁。侧围按相邻编号逐边生成，罩高填 0 可做平面盖布。</p>';
     }
     $('#params').innerHTML = h;
+    if (tee) {
+      const steps = [];
+      const update = values => {
+        Object.assign(p, values);
+        $('#undoT').disabled = !steps.length;
+        syncTemplate(S, false);
+        $$('#params [data-k]').forEach(el => { el.value = getPath(S, el.dataset.k); });
+        renderPieces();
+        recompute(true);
+      };
+      $('#undoT').onclick = () => update(steps.pop());
+      window.Outline.edit($('#schemSvg'), p, values => {
+        steps.push(Object.fromEntries(Object.keys(values).map(key => [key,p[key]])));
+        update(values);
+      }, toast);
+      return;
+    }
     if (!$('#applyOutline')) return;
     const history = [];
     function changeOutline(text, undo = false) {
@@ -755,9 +782,13 @@
           </div>
         </details>
       </div>`).join('');
+    renderFabricChoices();
+  }
+
+  function renderFabricChoices() {
     const sel = $('#fabricLib');
     sel.innerHTML = '<option value="">+ 从面料参考库添加…</option>' +
-      T.FABRIC_LIB.map((f, i) => `<option value="${i}">${f.name}（${f.width}cm · ¥${f.price}/米 · ${f.gsm}g）</option>`).join('');
+      fabricLibrary.map((f, i) => `<option value="${i}">${esc(fabricLabel(f))}（${pos(f.width)}cm · ¥${pos(f.price)}/米 · ${pos(f.gsm)}g）</option>`).join('');
   }
 
   function renderPieces() {
@@ -776,8 +807,52 @@
       </tr>`).join('') || '<tr><td colspan="9" class="muted pad">没有裁片。</td></tr>';
   }
 
+  function saveFabrics() {
+    if (!store.set('cbp2.fabricLibrary', fabricLibrary)) toast('面料库保存失败，请检查浏览器存储');
+    renderFabricChoices();
+  }
+  function renderLibrary() {
+    $('#fabricRows').innerHTML = fabricLibrary.map((f,i) => {
+      const cells = ['name','color','width','price','gsm'].map(key => {
+        const type = ['name','color'].includes(key) ? 'text' : 'number';
+        return `<td><input style="min-width:${type === 'text' ? 115 : 72}px" type="${type}" step="any" min="0" data-library="${i}" data-field="${key}" value="${esc(f[key] ?? '')}"></td>`;
+      });
+      return `<tr>${cells.join('')}<td><button class="btn sm" data-remove-fabric="${i}">删除</button></td></tr>`;
+    }).join('');
+  }
+  $('#fabricRows').oninput = event => {
+    const field = event.target;
+    const row = fabricLibrary[field.dataset.library];
+    row[field.dataset.field] = field.type === 'number' ? pos(field.value) : field.value;
+    saveFabrics();
+  };
+  function renderSavedAcc() {
+    $('#savedAcc').innerHTML = customAcc.map((a,i) =>
+      `<span><button class="chip" data-use-acc="${i}">＋ ${esc(a.name)} ${esc(a.spec)} · ${cny(a.price)}/${esc(a.unit)}</button>
+      <button class="icon" data-remove-acc="${i}" title="从辅料库移除">×</button></span>`).join('') || '添加自定义辅料后可在这里复用。';
+  }
+  function saveAcc() {
+    if (!store.set('cbp2.customAcc',customAcc)) toast('辅料保存失败，请检查浏览器存储');
+    renderSavedAcc();
+  }
+  function rememberAcc(a) {
+    const record = {id:a.catalogId,name:a.name,spec:a.spec,price:a.price,unit:a.unit,usage:a.usage,weight:a.weight};
+    const i = customAcc.findIndex(row => row.id === a.catalogId);
+    if (i < 0) customAcc.push(record);
+    else customAcc[i] = record;
+    saveAcc();
+  }
+  $('#hideAcc').checked = store.get('cbp2.hideAcc',true);
+  $('#hideAcc').onchange = () => {
+    store.set('cbp2.hideAcc',$('#hideAcc').checked);
+    renderAccs();
+    recompute(true);
+  };
+  renderLibrary();
+  renderSavedAcc();
+
   function renderAccs() {
-    $('#accs tbody').innerHTML = S.accessories.map((a, i) => `
+    $('#accs tbody').innerHTML = S.accessories.map((a, i) => !a.on && $('#hideAcc').checked ? '' : `
       <tr class="${a.on ? '' : 'off'}">
         <td class="c"><input type="checkbox" data-k="accessories.${i}.on" ${a.on ? 'checked' : ''}></td>
         <td>${inp(`accessories.${i}.name`, a.name, 'text')}</td>
@@ -866,6 +941,20 @@
     if (!el.dataset || !el.dataset.k) return;
     const k = el.dataset.k;
     setPath(S, k, readVal(el));
+    if (k.startsWith('accessories.')) {
+      const a = S.accessories[k.split('.')[1]];
+      if (a.catalogId && !k.endsWith('.on')) rememberAcc(a);
+      if (k.endsWith('.on') && $('#hideAcc').checked) renderAccs();
+    }
+    if (k.startsWith('fabrics.')) {
+      const f = S.fabrics[k.split('.')[1]];
+      const entry = fabricLibrary.find(row => row.catalogId && row.catalogId === f.catalogId);
+      if (entry) {
+        Object.assign(entry, {name:f.name,color:f.color,width:f.width,price:f.price,gsm:f.gsm});
+        saveFabrics();
+        renderLibrary();
+      }
+    }
     const m = k.match(/^pieces\.(\d+)\.(name|l|w|qty|seam|rotate)$/);
     if (m) {
       const pc = S.pieces[+m[1]];
@@ -909,7 +998,7 @@
   document.addEventListener('change', (e) => {
     const el = e.target;
     if (el.id === 'fabricLib' && el.value !== '') {
-      const f = fabricFrom(T.FABRIC_LIB[+el.value]);
+      const f = fabricFrom(fabricLibrary[+el.value]);
       S.fabrics.push(f);
       el.value = '';
       renderFabrics(); renderPieces(); recompute(true);
@@ -955,6 +1044,24 @@
       S.fabrics = S.fabrics.filter((f) => f.id !== d.delFabric);
       renderFabrics(); renderPieces(); recompute(true); return;
     }
+    if (d.removeFabric != null) {
+      fabricLibrary.splice(+d.removeFabric,1);
+      saveFabrics();
+      renderLibrary();
+      return;
+    }
+    if (d.removeAcc != null) {
+      customAcc.splice(+d.removeAcc,1);
+      saveAcc();
+      return;
+    }
+    if (d.useAcc != null) {
+      const {id,...fields} = customAcc[+d.useAcc];
+      S.accessories.push({...fields,id:uid('a'),catalogId:id,on:true});
+      renderAccs();
+      recompute(true);
+      return;
+    }
     if (d.delAcc) { S.accessories = S.accessories.filter((a) => a.id !== d.delAcc); renderAccs(); recompute(true); return; }
     if (d.accLib) { const a = T.ACC_LIB[+d.accLib]; S.accessories.push(Object.assign({ id: uid('a'), on: true }, a)); renderAccs(); recompute(true); return; }
     if (d.delProc) { S.processes = S.processes.filter((p) => p.id !== d.delProc); renderProcs(); recompute(true); return; }
@@ -972,15 +1079,26 @@
     }
     if (d.lib) { libAction(d.lib, d.id); return; }
     switch (d.act) {
-      case 'add-fabric':
-        S.fabrics.push({ id: uid('f'), name: '新面料', width: 150, price: 10, gsm: 200, selvedge: 2, shrinkL: 0, shrinkW: 0, endLoss: 0 });
+      case 'library-add':
+      case 'add-fabric': {
+        const entry = {catalogId:uid('lib'),name:'新面料',color:'',width:150,price:10,gsm:200};
+        fabricLibrary.push(entry);
+        saveFabrics();
+        renderLibrary();
+        if (d.act === 'library-add') {
+          $('#fabricRows tr:last-child input').select();
+          break;
+        }
+        S.fabrics.push({...fabricFrom(entry),catalogId:entry.catalogId});
+      }
         renderFabrics(); renderPieces(); recompute(true); break;
       case 'add-piece':
         S.pieces.push({ id: uid('pc'), tpl: null, name: '自定义裁片', fabric: S.fabrics[0].id, l: 30, w: 20, seam: S.product.seam, qty: 1, rotate: S.product.rotate, shape: 'rect' });
         renderPieces(); recompute(true);
         setTimeout(() => { const el = $$('#pieces tbody tr:last-child input')[0]; el && el.select(); }, 0); break;
       case 'add-acc':
-        S.accessories.push({ id: uid('a'), on: true, name: '新辅料', spec: '', price: 0.5, unit: '个', usage: 1, weight: 0 });
+        S.accessories.push({ id: uid('a'), catalogId:uid('lib'), on: true, name: '新辅料', spec: '', price: 0.5, unit: '个', usage: 1, weight: 0 });
+        rememberAcc(S.accessories.at(-1));
         renderAccs(); recompute(true); break;
       case 'add-proc':
         S.processes.push({ id: uid('p'), on: true, cat: '其他', name: '新工序', mode: 'unit', rate: 0.5, qty: 1, note: '' });
