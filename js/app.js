@@ -698,20 +698,30 @@
     h += '<div class="dims">' + t.fields.filter((f) => show(f[2])).map(([k, label]) =>
       `<label class="f"><span>${label}</span><span class="in">${inp(`product.params.${type}.${k}`, p[k])}<i>cm</i></span></label>`).join('') + '</div>';
     if (type === 'irregular') {
-      if (p.mode === 'custom') h += `<label class="f wide"><span>沿外沿依次填写 X,Y（cm），向右、向下为正，自动闭合</span>
+      if (p.mode === 'custom') h += `<div class="f wide"><b>直接拖动图上的绿色编号点</b>
+        <p class="note">拖动边上的 ＋ 增加拐角。边长单位为厘米，松手后自动核价。</p>
+        <button type="button" class="btn sm" id="undoShape" disabled>撤销上一步</button></div>
+        <details style="grid-column:1/-1"><summary>高级设置 · 精确输入坐标</summary><label class="f wide"><span>沿外沿依次填写 X,Y（cm），向右、向下为正，自动闭合</span>
         <textarea id="coords" rows="5">${esc(p.coords.split(';').map(x=>x.trim()).join('\n'))}</textarea></label>
-        <button type="button" class="btn sm primary" id="applyOutline">应用轮廓</button>`;
+        <button type="button" class="btn sm primary" id="applyOutline">应用轮廓</button></details>`;
       h += '<p class="note wide" id="shapeNote"></p><p class="note wide">顶面按外接矩形备料，沿轮廓修裁。侧围按相邻编号逐边生成，罩高填 0 可做平面盖布。</p>';
     }
     $('#params').innerHTML = h;
-    if ($('#applyOutline')) $('#applyOutline').onclick = () => {
-      const text = $('#coords').value;
+    if (!$('#applyOutline')) return;
+    const history = [];
+    function changeOutline(text, undo = false) {
       try { window.Outline.parse(text); } catch (error) { toast(error.message); return; }
+      if (!undo) history.push(p.coords);
       p.coords = text;
+      $('#coords').value = text.replaceAll(';', '\n');
+      $('#undoShape').disabled = !history.length;
       syncTemplate(S, false);
       renderPieces();
       recompute(true);
-    };
+    }
+    $('#applyOutline').onclick = () => changeOutline($('#coords').value);
+    $('#undoShape').onclick = () => changeOutline(history.pop(), true);
+    window.Outline.edit($('#schemSvg'), p, changeOutline, toast);
   }
 
   function fabricLabel(f) {

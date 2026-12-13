@@ -40,10 +40,70 @@
     return {points,edges,x,y,width:Math.max(...xs)-x,height:Math.max(...ys)-y,area:Math.abs(area)/2,depth,stem,left};
   }
 
-  function draw(p) {
-    const m=measure(p), scale=Math.min(260/m.width,155/m.height);
-    const pts=m.points.map(([x,y])=>[160+(x-m.x-m.width/2)*scale,100+(y-m.y-m.height/2)*scale]);
-    return `<svg viewBox="0 0 320 205" style="width:100%" aria-label="顶面俯视图"><polygon points="${pts.join(' ')}" fill="#dbeafe" stroke="#365de0" stroke-width="2"/>${pts.map(([x,y],i)=>`<circle cx="${x}" cy="${y}" r="7" fill="#0f766e"/><text x="${x}" y="${y+3}" font-size="9" fill="white" text-anchor="middle">${i+1}</text>`).join('')}</svg>`;
+  function draw(p, frame = measure(p)) {
+    const m=frame, scale=Math.min(240/m.width,135/m.height);
+    const points = p.mode === "custom" ? p.preview || parse(p.coords) : m.points;
+    const pts=points.map(([x,y])=>[160+(x-m.x-m.width/2)*scale,100+(y-m.y-m.height/2)*scale]);
+    const editable = p.mode === 'custom';
+    const edges = editable ? pts.map(([x,y], i) => {
+      const j = (i+1) % pts.length;
+      const [u,v] = pts[j];
+      const length = Math.hypot(points[j][0]-points[i][0], points[j][1]-points[i][1]);
+      return `<g transform="translate(${(x+u)/2} ${(y+v)/2})">
+        <text y="-11" text-anchor="middle" font-size="10" fill="#1e40af" stroke="white" stroke-width="3" paint-order="stroke">${+length.toFixed(1)}</text>
+        <g data-edge="${i}" style="cursor:grab"><circle r="7" fill="white" stroke="#365de0"/>
+        <path d="M-3 0H3M0 -3V3" stroke="#365de0" stroke-width="1.5"/></g></g>`;
+    }).join('') : '';
+    const handles = pts.map(([x,y],i)=>`<g transform="translate(${x} ${y})" ${editable ? 'data-point="'+i+'" style="cursor:grab"' : ''}>
+      <circle r="10" fill="#0f766e" stroke="white" stroke-width="1.5"/>
+      <text y="3.5" font-size="10" fill="white" text-anchor="middle">${i+1}</text></g>`).join('');
+    return `<svg viewBox="0 0 320 205" data-scale="${scale}" style="width:100%;${editable ? 'touch-action:none;user-select:none' : ''}" aria-label="顶面俯视图">
+      <polygon points="${pts.join(' ')}" fill="#dbeafe" stroke="#365de0" stroke-width="2"/>${edges}${handles}</svg>`;
   }
-  g.Outline={parse,measure,draw};
+
+  function edit(host, p, commit, toast) {
+    let drag;
+    host.onpointerdown = event => {
+      const handle = event.target.closest('[data-point],[data-edge]');
+      if (!handle || event.button !== 0 || drag) return;
+      const frame = measure(p);
+      const points = frame.points.slice();
+      const adding = handle.hasAttribute('data-edge');
+      let i = Number(adding ? handle.dataset.edge : handle.dataset.point);
+      if (adding) {
+        if (points.length >= 40) return toast('最多支持 40 个顶点');
+        const next = points[(i+1)%points.length];
+        const mid = points[i].map((v,k)=>(v+next[k])/2);
+        points.splice(++i,0,mid);
+      }
+      const svg = host.querySelector('svg');
+      const pixels = svg.getScreenCTM().a * Number(svg.dataset.scale);
+      drag = {id:event.pointerId, x:event.clientX, y:event.clientY, frame, points, i, pixels, origin:points[i]};
+      host.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    };
+    host.onpointermove = event => {
+      if (!drag || event.pointerId !== drag.id) return;
+      const {x,y,origin,pixels,points,i,frame} = drag;
+      const dx = event.clientX-x, dy = event.clientY-y;
+      if (!drag.moved && Math.hypot(dx,dy)<3) return;
+      drag.moved = true;
+      points[i] = [Math.round(origin[0]+dx/pixels), Math.round(origin[1]+dy/pixels)];
+      host.innerHTML = draw({...p,preview:points},frame);
+    };
+    host.onpointerup = event => {
+      if (!drag || event.pointerId !== drag.id) return;
+      const last = drag;
+      drag = null;
+      host.innerHTML = draw(p);
+      if (last.moved) commit(last.points.join('\n'));
+    };
+    host.onpointercancel = host.onlostpointercapture = event => {
+      if (drag && drag.id === event.pointerId) {
+        drag = null;
+        host.innerHTML = draw(p);
+      }
+    };
+  }
+  g.Outline={parse,measure,draw,edit};
 })(window);
