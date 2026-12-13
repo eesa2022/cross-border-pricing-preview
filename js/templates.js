@@ -6,6 +6,7 @@
   const { pos } = g.U;
 
   const ICON = {
+    irregular: '<path d="M3 6h30v9H21v16H12V15H3Z"/>',
     square: '<path d="M6 13l12-6 12 6-12 6z"/><path d="M6 13v12l12 6 12-6V13"/><path d="M18 19v12"/>',
     rect: '<path d="M3 14l11-5 19 5-11 5z"/><path d="M3 14v11l19 5 11-5V14"/><path d="M22 19v11"/>',
     round: '<ellipse cx="18" cy="11" rx="12" ry="5"/><path d="M6 11v14c0 2.8 5.4 5 12 5s12-2.2 12-5V11"/>',
@@ -46,7 +47,13 @@
     },
   };
 
+  TYPES.irregular = {
+    name: '异形罩子', hint: '偏心 T 型 / 多边形',
+    switches: [['mode','顶面轮廓',[['tee','T 型'],['custom','自定义多边形']]]],
+    fields: [['L','横梁总宽','mode:tee'],['W','整体进深','mode:tee'],['depth','横梁进深','mode:tee'],['stem','竖身宽度','mode:tee'],['left','左侧伸出','mode:tee'],['H','罩高 H'],['hem','底边折边']],
+  };
   const DEFAULT_PARAMS = {
+    irregular: {mode:'tee', L:140,W:100,depth:40,stem:50,left:30,H:70,hem:2,coords:'0,0; 120,0; 140,50; 90,100; 0,80'},
     square: { L: 100, H: 70, hem: 2, mode: '3d' },
     rect: { L: 180, W: 120, H: 74, hem: 2 },
     round: { D: 120, H: 70, hem: 2 },
@@ -57,7 +64,7 @@
 
   /* 换款时默认启用的“随尺寸”辅料（按 auto 键） */
   const DEFAULT_ACC = {
-    square: ['binding'], rect: ['binding'], round: ['binding'],
+    irregular: ['binding'], square: ['binding'], rect: ['binding'], round: ['binding'],
     bag: ['webbing', 'zipper'], cushion: ['zipper'], storage: ['drawstring'],
   };
 
@@ -71,6 +78,14 @@
     let needLining = false;
 
     switch (type) {
+      case 'irregular': {
+        const m = g.Outline.measure(p);
+        add('top', '异形顶面（外接矩形，按轮廓修裁）', m.width, m.height, 1);
+        out[0].netArea = m.area;
+        if (H > 0) m.edges.forEach((length,i) => add('edge'+i, '侧围 '+(i+1)+'–'+((i+1)%m.edges.length+1), length, H+hem, 1));
+        hints.binding = m.edges.reduce((sum,n)=>sum+n,0);
+        break;
+      }
       case 'square':
         add('top', p.mode === 'flat' ? '盖布' : '顶面', L, L, 1);
         if (p.mode !== 'flat') add('side', '侧面', L, H + hem, 4);

@@ -133,7 +133,7 @@
       const ex = expandPiece(pc, fabric, U);
       if (ex.error) { res.warnings.push(`「${pc.name}」${ex.error}`); continue; }
       if (ex.split) res.splits.push({ id: pc.id, name: pc.name, panels: ex.panels });
-      const netArea = pc.shape === 'circle' ? Math.PI * Math.pow(pos(pc.l) / 2, 2) : pos(pc.l) * pos(pc.w);
+      const netArea = pc.netArea && !pc.locked ? pc.netArea : pc.shape === 'circle' ? Math.PI * Math.pow(pos(pc.l) / 2, 2) : pos(pc.l) * pos(pc.w);
       res.netArea += netArea * q;
       res.panelsPerSet += ex.panels * q;
       for (let k = 0; k < q * sets; k++) {
