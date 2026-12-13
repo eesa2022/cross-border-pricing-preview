@@ -7,13 +7,22 @@
 
   const KEY_CUR = 'cbp2.current', KEY_LIB = 'cbp2.schemes';
   const fabricLibrary = store.get('cbp2.fabricLibrary', clone(T.FABRIC_LIB));
+  const defaultFabric = T.FABRIC_LIB[0];
+  if (!store.get('cbp2.oxfordAdded', false)) {
+    const old = fabricLibrary.find(f => f.name === '420D 涂银牛津布');
+    if (old && !fabricLibrary.some(f => f.name === defaultFabric.name)) old.name = defaultFabric.name;
+    const presets = T.FABRIC_LIB.slice(0, 8);
+    const missing = presets.filter(f => !fabricLibrary.some(row => row.name === f.name));
+    fabricLibrary.unshift(...clone(missing));
+    if (store.set('cbp2.fabricLibrary', fabricLibrary)) store.set('cbp2.oxfordAdded', true);
+  }
   const customAcc = store.get('cbp2.customAcc', []);
   const COLORS = ['#0f766e', '#7c3aed', '#c2410c', '#0369a1', '#be185d', '#4d7c0f', '#a16207', '#475569'];
   const PIECE_FILL = ['#ccfbf1', '#ede9fe', '#ffedd5', '#e0f2fe', '#fce7f3', '#ecfccb', '#fef9c3', '#e2e8f0', '#d1fae5', '#fae8ff'];
 
   /* ---------------- 默认方案 ---------------- */
   function fabricFrom(lib, id) {
-    return { id: id || uid('f'), name: lib.name, color: lib.color || '', width: lib.width, price: lib.price, gsm: lib.gsm, selvedge: 2, shrinkL: 0, shrinkW: 0, endLoss: 0 };
+    return { id: id || uid('f'), name: lib.name, estimate: !!lib.estimate, color: lib.color || '', width: lib.width, price: lib.price, gsm: lib.gsm, selvedge: 2, shrinkL: 0, shrinkW: 0, endLoss: 0 };
   }
   function defaultPackaging() {
     return {
@@ -26,7 +35,7 @@
     const st = {
       v: 2, id: uid('s'), name: '户外家具防水罩 180×120×74', updated: Date.now(),
       product: { type: 'rect', params: {}, seam: 1.5, rotate: true },
-      fabrics: [fabricFrom(fabricLibrary[0] || T.FABRIC_LIB[0], 'main')],
+      fabrics: [fabricFrom(fabricLibrary.find(f => f.name === defaultFabric.name) || defaultFabric, 'main')],
       pieces: [],
       nest: 1,
       accessories: [
@@ -96,7 +105,7 @@
     const type = st.product.type;
     const gen = T.generate(type, st.product.params[type]);
     if (gen.needLining && !st.fabrics.some((f) => f.id === 'lining')) {
-      st.fabrics.push(Object.assign(fabricFrom(T.FABRIC_LIB[2], 'lining'), { name: '里布 · 210D 涤纶' }));
+      st.fabrics.push(Object.assign(fabricFrom(T.FABRIC_LIB.find(f => f.name === '210D 涤纶里布'), 'lining'), { name: '里布 · 210D 涤纶' }));
     }
     const fabricOf = (role) => (role === 'lining' && st.fabrics.some((f) => f.id === 'lining') ? 'lining' : st.fabrics.some((f) => f.id === 'main') ? 'main' : st.fabrics[0].id);
     const keep = st.pieces.filter((p) => !p.tpl || (p.locked && !typeChanged && p.tplType === type));
@@ -770,7 +779,7 @@
         <label class="f"><span>颜色 / 色号</span><input type="text" data-k="fabrics.${i}.color" value="${esc(f.color || '')}" placeholder="例如 藏青 08"></label>
         <div class="fabric-b">
           <label class="f"><span>门幅</span><span class="in">${inp(`fabrics.${i}.width`, f.width)}<i>cm</i></span></label>
-          <label class="f"><span>单价</span><span class="in">${inp(`fabrics.${i}.price`, f.price)}<i>元/米</i></span></label>
+          <label class="f"><span>单价${f.estimate ? "（估算）" : ""}</span><span class="in">${inp(`fabrics.${i}.price`, f.price)}<i>元/米</i></span></label>
           <label class="f"><span>克重</span><span class="in">${inp(`fabrics.${i}.gsm`, f.gsm)}<i>g/㎡</i></span></label>
         </div>
         <details class="fmore" data-tips="fab-${f.id}" ${tipsOpen.has('fab-' + f.id) ? 'open' : ''}>
@@ -788,7 +797,7 @@
   function renderFabricChoices() {
     const sel = $('#fabricLib');
     sel.innerHTML = '<option value="">+ 从面料参考库添加…</option>' +
-      fabricLibrary.map((f, i) => `<option value="${i}">${esc(fabricLabel(f))}（${pos(f.width)}cm · ¥${pos(f.price)}/米 · ${pos(f.gsm)}g）</option>`).join('');
+      fabricLibrary.map((f, i) => `<option value="${i}">${esc(fabricLabel(f))}（${pos(f.width)}cm · ${f.estimate ? "估" : ""}¥${pos(f.price)}/米 · ${pos(f.gsm)}g）</option>`).join('');
   }
 
   function renderPieces() {
@@ -823,6 +832,7 @@
   $('#fabricRows').oninput = event => {
     const field = event.target;
     const row = fabricLibrary[field.dataset.library];
+    if (field.dataset.field === 'price') row.estimate = false;
     row[field.dataset.field] = field.type === 'number' ? pos(field.value) : field.value;
     saveFabrics();
   };
@@ -948,6 +958,10 @@
     }
     if (k.startsWith('fabrics.')) {
       const f = S.fabrics[k.split('.')[1]];
+      if (k.endsWith('.price') && f.estimate) {
+        f.estimate = false;
+        el.closest('label').firstElementChild.textContent = '单价';
+      }
       const entry = fabricLibrary.find(row => row.catalogId && row.catalogId === f.catalogId);
       if (entry) {
         Object.assign(entry, {name:f.name,color:f.color,width:f.width,price:f.price,gsm:f.gsm});

@@ -151,12 +151,17 @@
 
   /* 面料参考库：价格仅为示例，请按供应商实价修改 */
   const FABRIC_LIB = [
+    { name: '420D 牛津布 PU 涂银', width: 150, price: 9.8, gsm: 210 },
+    { name: '190T 涤塔夫 PU 涂层', width: 150, price: 3.5, gsm: 75, estimate: true },
+    { name: '210D 牛津布 PU 涂层', width: 150, price: 5.8, gsm: 120, estimate: true },
+    { name: '300D 牛津布 PU 涂层', width: 150, price: 7.5, gsm: 150, estimate: true },
+    { name: '500D 牛津布 PU 涂层', width: 150, price: 11.5, gsm: 220, estimate: true },
     { name: '600D 牛津布 PU 涂层', width: 150, price: 13.5, gsm: 360 },
-    { name: '420D 涂银牛津布', width: 150, price: 9.8, gsm: 210 },
+    { name: '900D 重型牛津布', width: 150, price: 18, gsm: 480 },
+    { name: '1680D 牛津布 PU 涂层', width: 150, price: 26, gsm: 600, estimate: true },
     { name: '210D 涤纶里布', width: 150, price: 5.8, gsm: 115 },
     { name: '12 安全棉帆布', width: 145, price: 16.5, gsm: 340 },
     { name: '16 安洗水帆布', width: 145, price: 22, gsm: 450 },
-    { name: '900D 重型牛津布', width: 150, price: 18, gsm: 480 },
     { name: '80g 无纺布', width: 160, price: 2.6, gsm: 80 },
     { name: '科技布 / 亚麻垫面料', width: 145, price: 19.5, gsm: 320 },
   ];
