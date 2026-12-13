@@ -16,6 +16,14 @@
     fabricLibrary.unshift(...clone(missing));
     if (store.set('cbp2.fabricLibrary', fabricLibrary)) store.set('cbp2.oxfordAdded', true);
   }
+  if (!store.get('cbp2.gsmFix1', false)) {
+    const OLD = { '600D 牛津布 PU 涂层': 360, '900D 重型牛津布': 480, '1680D 牛津布 PU 涂层': 600 };
+    fabricLibrary.forEach((f) => {
+      const preset = T.FABRIC_LIB.find((x) => x.name === f.name);
+      if (preset && OLD[f.name] === f.gsm) f.gsm = preset.gsm;
+    });
+    if (store.set('cbp2.fabricLibrary', fabricLibrary)) store.set('cbp2.gsmFix1', true);
+  }
   const customAcc = store.get('cbp2.customAcc', []);
   const COLORS = ['#0f766e', '#7c3aed', '#c2410c', '#0369a1', '#be185d', '#4d7c0f', '#a16207', '#475569'];
   const PIECE_FILL = ['#ccfbf1', '#ede9fe', '#ffedd5', '#e0f2fe', '#fce7f3', '#ecfccb', '#fef9c3', '#e2e8f0', '#d1fae5', '#fae8ff'];
@@ -774,6 +782,7 @@
         <div class="fabric-h">
           <input data-k="fabrics.${i}.name" type="text" value="${esc(f.name)}" class="fname">
           <span class="use" data-o="fab-use-${f.id}"></span>
+          <button class="btn ghost sm" data-save-fabric="${i}" title="把这组面料（名称、颜色、门幅、单价、克重）存进面料库，下次直接选">存入库</button>
           ${S.fabrics.length > 1 ? `<button class="icon" data-del-fabric="${f.id}" title="删除面料组（裁片改到第一组）">×</button>` : ''}
         </div>
         <label class="f"><span>颜色 / 色号</span><input type="text" data-k="fabrics.${i}.color" value="${esc(f.color || '')}" placeholder="例如 藏青 08"></label>
@@ -962,12 +971,6 @@
         f.estimate = false;
         el.closest('label').firstElementChild.textContent = '单价';
       }
-      const entry = fabricLibrary.find(row => row.catalogId && row.catalogId === f.catalogId);
-      if (entry) {
-        Object.assign(entry, {name:f.name,color:f.color,width:f.width,price:f.price,gsm:f.gsm});
-        saveFabrics();
-        renderLibrary();
-      }
     }
     const m = k.match(/^pieces\.(\d+)\.(name|l|w|qty|seam|rotate)$/);
     if (m) {
@@ -1052,6 +1055,15 @@
       const c = Object.assign(clone(S.pieces[i]), { id: uid('pc'), tpl: null, locked: false, name: S.pieces[i].name + ' 副本' });
       S.pieces.splice(i + 1, 0, c); renderPieces(); recompute(true); return;
     }
+    if (d.saveFabric != null) {
+      const f = S.fabrics[+d.saveFabric];
+      const row = { name: f.name, color: f.color || '', width: f.width, price: f.price, gsm: f.gsm };
+      const hit = fabricLibrary.find((x) => x.name === row.name && (x.color || '') === row.color);
+      if (hit) { Object.assign(hit, row); delete hit.estimate; } else fabricLibrary.push(row);
+      saveFabrics(); renderLibrary();
+      toast(hit ? `已更新面料库里的「${fabricLabel(f)}」` : `已把「${fabricLabel(f)}」存入面料库`);
+      return;
+    }
     if (d.delFabric) {
       const first = S.fabrics.find((f) => f.id !== d.delFabric);
       S.pieces.forEach((p) => { if (p.fabric === d.delFabric) p.fabric = first.id; });
@@ -1071,7 +1083,9 @@
     }
     if (d.useAcc != null) {
       const {id,...fields} = customAcc[+d.useAcc];
-      S.accessories.push({...fields,id:uid('a'),catalogId:id,on:true});
+      const had = S.accessories.find((a) => a.catalogId === id);
+      if (had) { had.on = true; toast(`「${had.name}」已在辅料清单里，已启用`); }
+      else S.accessories.push({...fields,id:uid('a'),catalogId:id,on:true});
       renderAccs();
       recompute(true);
       return;
@@ -1095,15 +1109,15 @@
     switch (d.act) {
       case 'library-add':
       case 'add-fabric': {
-        const entry = {catalogId:uid('lib'),name:'新面料',color:'',width:150,price:10,gsm:200};
-        fabricLibrary.push(entry);
-        saveFabrics();
-        renderLibrary();
+        const entry = {name:'新面料',color:'',width:150,price:10,gsm:200};
         if (d.act === 'library-add') {
+          fabricLibrary.push(entry);
+          saveFabrics();
+          renderLibrary();
           $('#fabricRows tr:last-child input').select();
           break;
         }
-        S.fabrics.push({...fabricFrom(entry),catalogId:entry.catalogId});
+        S.fabrics.push(fabricFrom(entry));
       }
         renderFabrics(); renderPieces(); recompute(true); break;
       case 'add-piece':

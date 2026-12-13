@@ -22,13 +22,27 @@
     return points;
   }
 
+  // 去掉相邻重合点、同一直线上的点（T 型左伸或右伸为 0 时退化成 L 形）
+  function simplify(points) {
+    let pts = points.filter((a,i) => { const b = points[(i+1)%points.length]; return Math.hypot(a[0]-b[0],a[1]-b[1]) > 0.05; });
+    for (let changed = true; changed && pts.length > 3;) {
+      changed = false;
+      for (let i=0; i<pts.length; i++) {
+        const a=pts[(i+pts.length-1)%pts.length], b=pts[i], c=pts[(i+1)%pts.length];
+        if (Math.abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])) < 1e-6) { pts.splice(i,1); changed = true; break; }
+      }
+    }
+    return pts;
+  }
+
   function measure(p) {
     const L=Math.max(1,+p.L), W=Math.max(1,+p.W);
     const depth=Math.min(W-0.1,Math.max(0.1,+p.depth));
     const stem=Math.min(L-0.2,Math.max(0.1,+p.stem));
-    const left=Math.min(L-stem-0.1,Math.max(0.1,+p.left));
-    const points=p.mode==='custom' ? parse(p.coords) :
+    const left=Math.min(L-stem,Math.max(0,+p.left||0));
+    const raw=p.mode==='custom' ? parse(p.coords) :
       [[0,0],[L,0],[L,depth],[left+stem,depth],[left+stem,W],[left,W],[left,depth],[0,depth]];
+    const points=p.mode==='custom' ? raw : simplify(raw);
     const xs=points.map(a=>a[0]), ys=points.map(a=>a[1]);
     const x=Math.min(...xs), y=Math.min(...ys);
     let area=0;
@@ -37,18 +51,19 @@
       area+=a*d-b*c;
       return Math.hypot(c-a,d-b);
     });
-    return {points,edges,x,y,width:Math.max(...xs)-x,height:Math.max(...ys)-y,area:Math.abs(area)/2,depth,stem,left};
+    return {points,handles:raw,edges,x,y,width:Math.max(...xs)-x,height:Math.max(...ys)-y,area:Math.abs(area)/2,depth,stem,left};
   }
 
   function draw(p, frame = measure(p)) {
     const m=frame, scale=Math.min(240/m.width,135/m.height);
-    const points = p.preview || measure(p).points;
+    const points = p.preview || measure(p).handles;
     const pts=points.map(([x,y])=>[160+(x-m.x-m.width/2)*scale,100+(y-m.y-m.height/2)*scale]);
     const editable = true;
     const edges = editable ? pts.map(([x,y], i) => {
       const j = (i+1) % pts.length;
       const [u,v] = pts[j];
       const length = Math.hypot(points[j][0]-points[i][0], points[j][1]-points[i][1]);
+      if (length < 0.05) return '';
       return `<g transform="translate(${(x+u)/2} ${(y+v)/2})">
         <text y="-11" text-anchor="middle" font-size="10" fill="#1e40af" stroke="white" stroke-width="3" paint-order="stroke">${+length.toFixed(1)}</text>
         ${p.mode === "custom" ? `<g data-edge="${i}" style="cursor:grab"><circle r="7" fill="white" stroke="#365de0"/>
@@ -67,7 +82,7 @@
       const handle = event.target.closest('[data-point],[data-edge]');
       if (!handle || event.button !== 0 || drag) return;
       const frame = measure(p);
-      const points = frame.points.slice();
+      const points = frame.handles.slice();
       const adding = handle.hasAttribute('data-edge');
       let i = Number(adding ? handle.dataset.edge : handle.dataset.point);
       if (adding) {
@@ -102,7 +117,7 @@
         else if (i === 4 || i === 5) bottom = Math.max(yNew, depth + 1);
         else depth = clamp(yNew, 1, bottom - 1);
         drag.tee = {L:right-left, W:bottom-top, depth:depth-top, left:innerLeft-left, stem:innerRight-innerLeft};
-        const preview = measure({...p,...drag.tee}).points.map(([x,y])=>[x+left,y+top]);
+        const preview = measure({...p,...drag.tee}).handles.map(([x,y])=>[x+left,y+top]);
         host.innerHTML = draw({...p,preview},frame);
         return;
       }
