@@ -9,7 +9,7 @@
   const AREA = { x: 18, y: 16, w: 226, h: 148 }; // 右侧和下方留给尺寸标注
   const COS = Math.cos(Math.PI / 6), SIN = Math.sin(Math.PI / 6), DEPTH = 0.55;
 
-  const n1 = (v) => (Math.round(v * 10) / 10).toString();
+  const n1 = (v) => (Math.round(v * 100) / 100).toString();
   const pt = (p) => p.map((v) => v.toFixed(1)).join(',');
   const poly = (pts, fill, extra = '') => `<polygon points="${pts.map(pt).join(' ')}" fill="${fill}" ${extra}/>`;
   const label = (x, y, text, color, anchor = 'start') =>
