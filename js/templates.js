@@ -48,17 +48,19 @@
     },
   };
 
+  TYPES.profile = {name:'异形罩 · 分段轮廓',fields:[['L','轴向总长'],['W','最大宽'],['H','最高点'],['hem','底边折边']]};
   TYPES.chair = {
     name:'异形罩 · 斜背椅罩', hint:'摇椅、旋转椅',
     fields:[['L','进深 D'],['W','正面宽 W'],['H','后高 H'],['F','前高（0 自动估算）'],['hem','底边折边']]
   };
   const front = p => pos(p.F) || Math.round(pos(p.H)*65)/100;
   TYPES.irregular = {
-    name: '异形罩子', hint: '偏心 T 型 / 多边形',
+    name: '异形罩', hint: '分段 / 斜背 / 多边形',
     switches: [['mode','顶面轮廓',[['tee','T 型'],['custom','自定义多边形']]]],
     fields: [['L','横梁总宽','mode:tee'],['W','整体进深','mode:tee'],['depth','横梁进深','mode:tee'],['stem','竖身宽度','mode:tee'],['left','左侧伸出','mode:tee'],['H','罩高 H'],['hem','底边折边']],
   };
   const DEFAULT_PARAMS = {
+    profile:{L:150,W:80,H:100,hem:2,sections:[[0,75,60],[45,100,100],[100,90,95]]},
     chair: {L:85,W:75,H:98,F:0,hem:2},
     irregular: {mode:'tee', L:140,W:100,depth:40,stem:50,left:30,H:70,hem:2,coords:'0,0; 120,0; 140,50; 90,100; 0,80'},
     square: { L: 100, H: 70, hem: 2, mode: '3d' },
@@ -71,7 +73,7 @@
 
   /* 换款时默认启用的“随尺寸”辅料（按 auto 键） */
   const DEFAULT_ACC = {
-    chair: ['binding'], irregular: ['binding'], square: ['binding'], rect: ['binding'], round: ['binding'],
+    profile:['binding'], chair: ['binding'], irregular: ['binding'], square: ['binding'], rect: ['binding'], round: ['binding'],
     bag: ['webbing', 'zipper'], cushion: ['zipper'], storage: ['drawstring'],
   };
 
@@ -97,6 +99,9 @@
         add('top', p.mode === 'flat' ? '盖布' : '顶面', L, L, 1);
         if (p.mode !== 'flat') add('side', '侧面', L, H + hem, 4);
         hints.binding = 4 * L;
+        break;
+      case 'profile':
+        hints.binding=Sections.panels(p,add,out);
         break;
       case 'chair': {
         const F = front(p);

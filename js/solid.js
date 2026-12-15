@@ -1,5 +1,6 @@
 // Sloped cover, front at +Y. Project the visible faces of the convex shell.
 window.chairSVG = (p,a=.72,t=.36,z=1) => {
+  if(p.sections) return Sections.svg(p,a,t,z);
   const w=+p.W/2,d=+p.L/2,h=+p.H,f=window.Templates.front(p);
   if(!(w>0 && d>0 && h>0)) return '';
   const c=Math.cos(a),s=Math.sin(a),ct=Math.cos(t),st=Math.sin(t);

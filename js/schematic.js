@@ -81,7 +81,7 @@
   }
 
   function render(type, p) {
-    if (type === 'chair') return window.chairSVG(p);
+    if (type === 'chair' || type==='profile') return window.chairSVG(p);
     if (type === 'irregular') return window.Outline.draw(p);
     const L = pos(p.L), W = pos(p.W), H = pos(p.H), D = pos(p.D);
     let body = '';
@@ -143,6 +143,7 @@
     const v = (k) => n1(pos(p[k]));
     switch (type) {
       case 'square': return p.mode === 'flat' ? `${typeName}（平面盖布）· 边长 ${v('L')}×${v('L')}cm` : `${typeName} · 边长${v('L')}×高${v('H')}cm`;
+      case 'profile': return `异形罩 · ${p.sections.length} 个截面 · ${v('L')} × ${v('W')} × ${v('H')} cm（分段估算）`;
       case 'chair': return `异形椅罩 · 宽 ${v('W')} × 深 ${v('L')} · 后高 ${v('H')} · 前高 ${window.Templates.front(p)} cm${pos(p.F)?'':'（估算）'}`;
       case 'round': return `${typeName} · 直径${v('D')}×高${v('H')}cm`;
       case 'cushion': return `${typeName} · 长${v('L')}×宽${v('W')}×厚${v('H')}cm`;

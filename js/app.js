@@ -695,9 +695,12 @@
   const inp = (k, v, type = 'number', extra = '') =>
     `<input data-k="${k}" type="${type}" value="${esc(v)}" ${type === 'number' ? 'step="any" min="0"' : ''} ${extra}>`;
 
+  const family = k=>['profile','chair'].includes(k)?'irregular':k;
+  const modes={profile:'分段轮廓',chair:'斜背椅罩',irregular:'平面轮廓'};
+  const categories=Object.entries(T.TYPES).filter(([k])=>k===family(k));
   function renderTypes() {
-    $('#types').innerHTML = Object.entries(T.TYPES).map(([k, t]) =>
-      `<button class="type ${S.product.type === k ? 'on' : ''}" data-type="${k}">
+    $('#types').innerHTML = categories.map(([k, t]) =>
+      `<button class="type ${family(S.product.type) === k ? 'on' : ''}" data-type="${k}">
         <svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">${T.ICON[k]}</svg>
         <b>${t.name}</b><span>${t.hint}</span></button>`).join('');
   }
@@ -710,6 +713,10 @@
       return v ? p[k] === v : !!p[k];
     };
     let h = '';
+    if(family(type)==='irregular'){
+      h+='<div class="f wide"><span>异形罩结构</span><span class="seg">'+Object.entries(modes).map(([key,name])=>
+        `<button data-mode-key="${key}" class="${key===type?'on':''}">${name}</button>`).join('')+'</span></div>';
+    }
     (t.switches || []).forEach(([k, label, opts]) => {
       h += `<div class="f"><span>${label}</span><span class="seg" data-seg="product.params.${type}.${k}">${opts.map(([v, l]) => `<button data-v="${v}" class="${p[k] === v ? 'on' : ''}">${l}</button>`).join('')}</span></div>`;
     });
@@ -725,6 +732,14 @@
         <button type="button" class="btn sm" id="undoT" disabled>撤销上一步</button></div>
         <details style="grid-column:1/-1"><summary>详细调整参数</summary>${fieldsHtml(visible.slice(0,-2))}</details>`;
     } else h += fieldsHtml(visible);
+    if(type==='profile'){
+      h+=`<div class="f wide"><b>由前向后设置截面 · cm</b>
+        <p class="note">按中心线左右对称，宽高随截面变化。首点位置为 0，末点为总长。应用后按各段分别拼接备料，分段越多，接缝越多。未核实的轮廓只用于估价。</p>
+        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) 50px;gap:6px" id="stations">
+        <span>位置</span><span>宽度</span><span>高度</span><span></span></div>
+        <div><button class="btn sm" id="addSection">＋ 插入截面</button> <button class="btn primary sm" id="applySections">应用截面并重算</button></div>
+        <small id="sectionStatus"></small></div>`;
+    }
     if(type==='chair') h+='<p class="note wide">前高填 0 时暂按后高的 65% 估算。按直斜面打样，侧幅按矩形备料后对称修裁。请在正式报价前实测前高和靠背弧度。</p>';
     if (type === 'irregular') {
       if (p.mode === 'custom') h += `<div class="f wide"><b>直接拖动图上的绿色编号点</b>
@@ -736,6 +751,38 @@
       h += '<p class="note wide" id="shapeNote"></p><p class="note wide">顶面按外接矩形备料，沿轮廓修裁。侧围按相邻编号逐边生成，罩高填 0 可做平面盖布。</p>';
     }
     $('#params').innerHTML = h;
+    if(type==='profile'){
+      const grid=$('#stations');
+      const read=()=>Array.from(grid.querySelectorAll('input'),el=>el.value===''?NaN:+el.value).reduce((a,n,i)=>{
+        if(i%3===0)a.push([]);a.at(-1).push(n);return a;
+      },[]);
+      function draw(rows){
+        grid.querySelectorAll('input,button').forEach(el=>el.remove());
+        rows.forEach((row,i)=>{
+          row.forEach((n,j)=>{
+            const el=document.createElement('input');el.type='number';el.step='any';el.min='0';el.value=r2(n);
+            el.style.minWidth='0';el.readOnly=!j&&(i===0||i===rows.length-1);
+            el.oninput=()=>$('#sectionStatus').textContent='尚未应用，请点击重算';grid.append(el);
+          });
+          const del=document.createElement('button');del.className='btn sm';del.textContent='删除';del.disabled=!i||i===rows.length-1;
+          del.onclick=()=>{const a=read();a.splice(i,1);draw(a);$('#sectionStatus').textContent='尚未应用，请点击重算';};grid.append(del);
+        });
+      }
+
+      draw(Sections.stations(p));
+      $('#addSection').onclick=()=>{
+        const a=read();if(a.length>=40)return toast('最多 40 个截面');
+        let j=1;for(let i=2;i<a.length;i++)if(a[i][0]-a[i-1][0]>a[j][0]-a[j-1][0])j=i;
+        a.splice(j,0,a[j].map((v,k)=>(v+a[j-1][k])/2));draw(a);$('#sectionStatus').textContent='已在最长区间插入，请调整后应用';
+      };
+      $('#applySections').onclick=()=>{
+        const a=read(),max=j=>Math.max(...a.map(r=>r[j]));
+        const L=a.at(-1)[0],W=max(1),H=max(2);
+        const rows=a.map(([x,w,h])=>[x/L*100,w/W*100,h/H*100]);
+        if(!Sections.valid(rows)||!(L>0&&W>0&&H>0))return toast('位置须递增，宽高须大于 0');
+        Object.assign(p,{L,W,H,sections:rows});syncTemplate(S,false);renderParams();renderPieces();recompute(true);
+      };
+    }
     if (tee) {
       const steps = [];
       const update = values => {
@@ -974,6 +1021,11 @@
         el.closest('label').firstElementChild.textContent = '单价';
       }
     }
+    if(/^product[.]params[.]profile[.][LWH]$/.test(k)){
+      const fields=$$('#stations input');
+      Sections.stations(S.product.params.profile).flat().forEach((v,i)=>fields[i].value=r2(v));
+      $('#sectionStatus').textContent='已按外形尺寸同比缩放截面';
+    }
     const m = k.match(/^pieces\.(\d+)\.(name|l|w|qty|seam|rotate)$/);
     if (m) {
       const pc = S.pieces[+m[1]];
@@ -1034,7 +1086,11 @@
       return;
     }
     const d = b.dataset;
-    if (d.type) { S.product.type = d.type; syncTemplate(S, true); renderTypes(); renderParams(); renderFabrics(); renderPieces(); renderAccs(); recompute(true); return; }
+    if (d.type || d.modeKey) {
+      const next=d.modeKey || (d.type==='irregular'?'profile':d.type);
+      if(!d.modeKey && family(S.product.type)===d.type)return;
+      if(S.product.type===next)return;
+      S.product.type = next; syncTemplate(S, true); renderTypes(); renderParams(); renderFabrics(); renderPieces(); renderAccs(); recompute(true); return; }
     if (b.parentElement && b.parentElement.dataset.seg) {
       setPath(S, b.parentElement.dataset.seg, d.v);
       $$('button', b.parentElement).forEach((x) => x.classList.toggle('on', x === b));
@@ -1097,6 +1153,12 @@
     if (d.delProc) { S.processes = S.processes.filter((p) => p.id !== d.delProc); renderProcs(); recompute(true); return; }
     if (d.hint) { applyHint(d.hint); return; }
     if (d.fDel) { bFiles = bFiles.filter((f) => f.id !== d.fDel); renderFiles(); return; }
+    if (d.reviewRow != null) {
+      const it=B[+d.reviewRow];
+      if(missing(it).length)return toast('请先填写完整成品尺寸');
+      if(confirm('已核对成品尺寸，按当前数值进行估算？')){it.review=false;saveBatch();renderBatch();}
+      return;
+    }
     if (d.toChair != null) {
       B[+d.toChair].type='chair';saveBatch();renderBatch();
       toast('已按斜背重新核价，请核对宽、进深和前高');return;
@@ -1104,7 +1166,7 @@
     if (d.bDel != null) { B.splice(+d.bDel, 1); saveBatch(); renderBatch(); return; }
     if (d.bLoad != null) {
       const rc = rowCalc(B[+d.bLoad]);
-      if (!rc) { toast('先把尺寸补全'); return; }
+      if (!rc) { toast('请补全并核对成品尺寸'); return; }
       if (JSON.stringify(S) !== savedSnapshot && !confirm('当前方案有未保存的修改，确定载入这个识别结果？')) return;
       S = normalize(rc.st); S.ui.view = 'price'; S.ui.step = 1; savedSnapshot = ''; renderAll();
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1445,6 +1507,7 @@
     if (type === 'round') { p.D = pos(it.D); p.H = pos(it.H); }
     else if (type === 'square') { p.L = pos(it.L); if (pos(it.H) > 0) { p.H = pos(it.H); p.mode = '3d'; } else p.mode = 'flat'; }
     else { p.L = pos(it.L); p.W = pos(it.W); p.H = pos(it.H); }
+    if(type==='profile') p.sections=Sections.valid(it.sections)?clone(it.sections):[[0,100,100],[100,100,100]];
     if(type==='chair') p.F=pos(it.F);
     if(type==='irregular') Object.assign(p,{mode:'tee',depth:pos(it.depth),stem:pos(it.stem),left:pos(it.left)});
     st.product.params[type] = p;
@@ -1464,7 +1527,7 @@
     return need.filter((k) => !(pos(it[k]) > 0));
   }
   function rowCalc(it) {
-    if (!it || missing(it).length) return null;
+    if (!it || it.review || missing(it).length) return null;
     try { const st = variantOf(it); return { st, r: calc(st, false) }; } catch (e) { console.error(e); return null; }
   }
 
@@ -1494,6 +1557,7 @@
 
   function bOutCells(i, rc) {
     const it = B[i];
+    if(it.review)return ['<span class="badge warn">待核实</span>','','','','',''];
     if (!rc) {
       const m = missing(it);
       const nm = (k) => (bFields(it.type).find((f) => f[0] === k) || [k, k])[1];
@@ -1511,6 +1575,7 @@
     return { q, p, v, n };
   }
   function shapePreview(it){
+    if(it.type==='profile') return '<div style="width:122px">'+Sections.svg(it)+'</div><small>'+(Sections.valid(it.sections)?'分段估算 · 请逐段核实':'暂按外接尺寸估算 · 请编辑截面')+'</small>';
     if(it.type==='irregular') return '<small>按 T 型核价，请补全横梁和竖身尺寸，左伸留空按 0。</small>';
     if(it.type!=='chair') return '';
     return '<div style="width:122px">'+window.chairSVG(it)+'</div><small>'+(!pos(it.F)?'前高暂估 '+T.front(it)+' cm（后高 × 65%）':'前高已填写')+'</small>';
@@ -1525,11 +1590,12 @@
         <td class="muted">${i + 1}</td>
         <td><input data-b="${i}.name" type="text" value="${esc(it.name)}">
           <div class="tiny muted bsrc" style="white-space:normal;overflow-wrap:anywhere" title="${esc(it.srcText || '')}">${it.type==='rect' && /椅罩|chair cover/i.test(it.name)?`<button class="btn sm" data-to-chair="${i}">改为斜背椅罩</button><br>`:''}${esc(it.src)}${it.note ? ' · ' + esc(it.note) : ''}</div></td>
-        <td><select data-b="${i}.type" class="sel sm">${Object.entries(T.TYPES).map(([k, t]) => `<option value="${k}" ${k === it.type ? 'selected' : ''}>${t.name}</option>`).join('')}</select></td>
-        <td><div class="bdims" style="flex-wrap:wrap;min-width:190px">${dims}</div><div id="shapeRow${i}">${shapePreview(it)}</div></td>
+        <td><select data-b="${i}.type" class="sel sm">${categories.map(([k, t]) => `<option value="${k}" ${k === family(it.type) ? 'selected' : ''}>${t.name}</option>`).join('')}</select>
+          ${family(it.type)==='irregular'?`<select class="sel sm" aria-label="异形结构" data-b="${i}.modeKey">${Object.entries(modes).map(([k,v])=>`<option value="${k}" ${k===it.type?'selected':''}>${v}</option>`).join('')}</select>`:''}</td>
+        <td><div class="bdims" style="flex-wrap:wrap;min-width:190px">${dims}</div>${it.review?`<button class="btn sm" data-review-row="${i}">核对成品尺寸后估价</button>`:''}${it.review&&it.srcText?`<div class="tiny muted">依据 · ${esc(it.srcText)}</div>`:''}<div id="shapeRow${i}">${shapePreview(it)}</div></td>
         <td class="r"><input data-b="${i}.qty" type="number" min="0" step="1" value="${esc(it.qty || '')}" placeholder="${pos(S.pricing.orderQty)}"></td>
         ${cells.map((c, j) => `<td class="r out" id="bo-${i}-${j}">${c}</td>`).join('')}
-        <td class="ops"><button class="btn sm" data-b-load="${i}">${['irregular','chair'].includes(it.type)?'查看 3D / 编辑':'载入编辑'}</button><button class="icon" data-b-del="${i}" title="删除">×</button></td>
+        <td class="ops"><button class="btn sm" data-b-load="${i}">${family(it.type)==='irregular'?'查看 3D / 编辑':'载入编辑'}</button><button class="icon" data-b-del="${i}" title="删除">×</button></td>
       </tr>`;
     }).join('');
     const t = batchSums();
@@ -1599,7 +1665,7 @@
     B.forEach((it, i) => {
       const rc = rowCalc(it);
       const base = [i + 1, it.name, (T.TYPES[it.type] || {}).name || it.type, dimText(it)];
-      if (!rc) { rows.push(base.concat(['', '', '', '', '', '', '', '', '', '', it.src, '缺尺寸，未核价'])); return; }
+      if (!rc) { rows.push(base.concat(['', '', '', '', '', '', '', '', '', '', it.src, (it.review?'成品尺寸待核实':'缺尺寸')+'，未核价 '+(it.note||'')])); return; }
       const c = rc.r.cost, q = rc.r.pkg.qty;
       rows.push(base.concat([q, { v: Math.round(rc.r.fabrics.reduce((s, f) => s + f.pack.perUnitM, 0) * 1000) / 1000 }, M(c.cost), MB(c.plain), MB(c.vat), M(c.usd.plain), M(c.plain * q), M(c.vat * q), rc.r.pkg.perCtn, rc.r.pkg.cartons, it.src, it.note || '']));
     });
@@ -1682,7 +1748,7 @@
       const k = e.target.dataset.b;
       if (!k || e.target.tagName !== 'SELECT') return;
       const [i, f] = k.split('.');
-      B[+i][f] = e.target.value;
+      B[+i].type=f==='type' && e.target.value==='irregular'?'profile':e.target.value;
       saveBatch(); renderBatch();
     });
   }
