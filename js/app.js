@@ -273,7 +273,7 @@
       $('#shapeNote').textContent = p.mode === 'tee' ? `实际横梁进深 ${+m.depth.toFixed(2)} cm，竖身宽 ${+m.stem.toFixed(2)} cm，左伸 ${+m.left.toFixed(2)} cm，右伸 ${+(m.width-m.left-m.stem).toFixed(2)} cm（超出范围自动限位）` : '当前轮廓 · ' + m.edges.length + ' 条边';
     }
     $('#schemSvg').innerHTML = SC.render(type, p);
-    window.CoverView(type === 'irregular' ? p : null);
+    window.CoverView(type === 'irregular' ? p : null,type==='chair'?p:null);
     out('schemCap', esc(SC.caption(type, p, T.TYPES[type].name)));
   }
 
@@ -725,6 +725,7 @@
         <button type="button" class="btn sm" id="undoT" disabled>撤销上一步</button></div>
         <details style="grid-column:1/-1"><summary>详细调整参数</summary>${fieldsHtml(visible.slice(0,-2))}</details>`;
     } else h += fieldsHtml(visible);
+    if(type==='chair') h+='<p class="note wide">前高填 0 时暂按后高的 65% 估算。按直斜面打样，侧幅按矩形备料后对称修裁。请在正式报价前实测前高和靠背弧度。</p>';
     if (type === 'irregular') {
       if (p.mode === 'custom') h += `<div class="f wide"><b>直接拖动图上的绿色编号点</b>
         <p class="note">拖动边上的 ＋ 增加拐角。边长单位为厘米，松手后自动核价。</p>
@@ -1096,6 +1097,10 @@
     if (d.delProc) { S.processes = S.processes.filter((p) => p.id !== d.delProc); renderProcs(); recompute(true); return; }
     if (d.hint) { applyHint(d.hint); return; }
     if (d.fDel) { bFiles = bFiles.filter((f) => f.id !== d.fDel); renderFiles(); return; }
+    if (d.toChair != null) {
+      B[+d.toChair].type='chair';saveBatch();renderBatch();
+      toast('已按斜背重新核价，请核对宽、进深和前高');return;
+    }
     if (d.bDel != null) { B.splice(+d.bDel, 1); saveBatch(); renderBatch(); return; }
     if (d.bLoad != null) {
       const rc = rowCalc(B[+d.bLoad]);
@@ -1415,6 +1420,7 @@
   let AI = aiProfiles[aiProvider];
   let bFiles = []; // { id, file, status: wait|run|done|err, msg }
   let B = store.get(KEY_BATCH, []) || [];
+  // Flag older box quotes without silently replacing their saved prices.
   let bRunning = false;
 
   const saveAi = () => store.set(KEY_AI, {
@@ -1424,9 +1430,9 @@
     ])),
   });
   const saveBatch = () => store.set(KEY_BATCH, B);
-  const BFIELDS = { round: [['D', '直径'], ['H', '高']], square: [['L', '边长'], ['H', '高']], cushion: [['L', '长'], ['W', '宽'], ['H', '厚']] };
+  const BFIELDS = { chair:[['W','宽'],['L','深'],['H','后高'],['F','前高']], irregular:[['L','总宽'],['W','深'],['H','高'],['depth','梁深'],['stem','竖宽'],['left','左伸']], round: [['D', '直径'], ['H', '高']], square: [['L', '边长'], ['H', '高']], cushion: [['L', '长'], ['W', '宽'], ['H', '厚']] };
   const bFields = (t) => BFIELDS[t] || [['L', '长'], ['W', '宽'], ['H', '高']];
-  const dimText = (it) => bFields(it.type).map(([k]) => pos(it[k])).join('×') + 'cm';
+  const dimText = (it) => bFields(it.type).map(([k]) => k==='F'&&!pos(it.F)?'估'+T.front(it):pos(it[k])).join('×') + 'cm';
 
   /* 用当前方案做模板，只换款式、尺寸和数量 */
   function variantOf(it) {
@@ -1439,6 +1445,8 @@
     if (type === 'round') { p.D = pos(it.D); p.H = pos(it.H); }
     else if (type === 'square') { p.L = pos(it.L); if (pos(it.H) > 0) { p.H = pos(it.H); p.mode = '3d'; } else p.mode = 'flat'; }
     else { p.L = pos(it.L); p.W = pos(it.W); p.H = pos(it.H); }
+    if(type==='chair') p.F=pos(it.F);
+    if(type==='irregular') Object.assign(p,{mode:'tee',depth:pos(it.depth),stem:pos(it.stem),left:pos(it.left)});
     st.product.params[type] = p;
     const changed = type !== st.product.type;
     st.product.type = type;
@@ -1449,6 +1457,10 @@
   }
   function missing(it) {
     const need = it.type === 'round' ? ['D', 'H'] : it.type === 'square' ? ['L'] : it.type === 'storage' ? ['L', 'H'] : ['L', 'W', 'H'];
+    if(it.type==='irregular') {
+      need.push('depth','stem');
+      if(+it.depth>=+it.W || +it.stem>=+it.L || pos(it.left)+pos(it.stem)>+it.L) return ['L','W'];
+    }
     return need.filter((k) => !(pos(it[k]) > 0));
   }
   function rowCalc(it) {
@@ -1498,6 +1510,11 @@
     B.forEach((it) => { const x = rowCalc(it); if (x) { n++; q += x.r.pkg.qty; p += x.r.cost.plain * x.r.pkg.qty; v += x.r.cost.vat * x.r.pkg.qty; } });
     return { q, p, v, n };
   }
+  function shapePreview(it){
+    if(it.type==='irregular') return '<small>按 T 型核价，请补全横梁和竖身尺寸，左伸留空按 0。</small>';
+    if(it.type!=='chair') return '';
+    return '<div style="width:122px">'+window.chairSVG(it)+'</div><small>'+(!pos(it.F)?'前高暂估 '+T.front(it)+' cm（后高 × 65%）':'前高已填写')+'</small>';
+  }
   function renderBatch() {
     const box = $('#bResult');
     if (!B.length) { box.innerHTML = '<p class="muted pad">还没有识别结果。添加文件后点“开始 AI 识别”，或在右侧粘贴文字识别。</p>'; return; }
@@ -1507,12 +1524,12 @@
       return `<tr>
         <td class="muted">${i + 1}</td>
         <td><input data-b="${i}.name" type="text" value="${esc(it.name)}">
-          <div class="tiny muted bsrc" style="white-space:normal;overflow-wrap:anywhere" title="${esc(it.srcText || '')}">${esc(it.src)}${it.note ? ' · ' + esc(it.note) : ''}</div></td>
-        <td><select data-b="${i}.type" class="sel sm">${Object.entries(T.TYPES).filter(([k]) => k !== 'irregular').map(([k, t]) => `<option value="${k}" ${k === it.type ? 'selected' : ''}>${t.name}</option>`).join('')}</select></td>
-        <td><div class="bdims">${dims}</div></td>
+          <div class="tiny muted bsrc" style="white-space:normal;overflow-wrap:anywhere" title="${esc(it.srcText || '')}">${it.type==='rect' && /椅罩|chair cover/i.test(it.name)?`<button class="btn sm" data-to-chair="${i}">改为斜背椅罩</button><br>`:''}${esc(it.src)}${it.note ? ' · ' + esc(it.note) : ''}</div></td>
+        <td><select data-b="${i}.type" class="sel sm">${Object.entries(T.TYPES).map(([k, t]) => `<option value="${k}" ${k === it.type ? 'selected' : ''}>${t.name}</option>`).join('')}</select></td>
+        <td><div class="bdims" style="flex-wrap:wrap;min-width:190px">${dims}</div><div id="shapeRow${i}">${shapePreview(it)}</div></td>
         <td class="r"><input data-b="${i}.qty" type="number" min="0" step="1" value="${esc(it.qty || '')}" placeholder="${pos(S.pricing.orderQty)}"></td>
         ${cells.map((c, j) => `<td class="r out" id="bo-${i}-${j}">${c}</td>`).join('')}
-        <td class="ops"><button class="btn sm" data-b-load="${i}">载入编辑</button><button class="icon" data-b-del="${i}" title="删除">×</button></td>
+        <td class="ops"><button class="btn sm" data-b-load="${i}">${['irregular','chair'].includes(it.type)?'查看 3D / 编辑':'载入编辑'}</button><button class="icon" data-b-del="${i}" title="删除">×</button></td>
       </tr>`;
     }).join('');
     const t = batchSums();
@@ -1533,6 +1550,8 @@
   }
   /* 改了某一行：只更新该行和合计，不打断输入 */
   const updateBatchRow = debounce((i) => {
+    if(!B[i]) return;
+    const preview=$('#shapeRow'+i);if(preview) preview.innerHTML=shapePreview(B[i]);
     bOutCells(i, rowCalc(B[i])).forEach((c, j) => { const el = $(`#bo-${i}-${j}`); if (el) el.innerHTML = c; });
     const t = batchSums();
     if ($('#bSumQ')) { $('#bSumQ').textContent = t.q; $('#bSumN').textContent = `${t.n}/${B.length} 个可核价`; $('#bSumP').innerHTML = `<b>${cny(t.p)}</b>`; $('#bSumV').textContent = '含税含运 ' + cny(t.v); }
@@ -1604,9 +1623,9 @@
     $('#aiModel').innerHTML = provider.models.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
     const hub = aiProvider === 'aihubmix';
     $('#aiModel').hidden = hub;
-    $('#hubModel').hidden = $('#hubHelp').hidden = !hub;
+    $('#hubModels').hidden = $('#hubModel').hidden = $('#hubHelp').hidden = !hub;
     if (hub) {
-      $('#hubModels').innerHTML = $('#aiModel').innerHTML;
+      $('#hubModels').innerHTML = '<option value="">全部预设 · Gemini / GPT</option>'+$('#aiModel').innerHTML;
       $('#hubModel').value = AI.model;
     } else $('#aiModel').value = AI.model;
     $('#aiKey').value = AI.key;
@@ -1629,6 +1648,11 @@
     });
     $('#aiKey').addEventListener('input', (e) => { AI.key = e.target.value.trim(); saveAi(); renderApiState(); });
     $('#aiBase').addEventListener('input', (e) => { AI.base = e.target.value.trim(); saveAi(); });
+    $('#hubModels').onchange=e=>{
+      if(!e.target.value) return;
+      AI.model=$('#hubModel').value=e.target.value;
+      e.target.value='';saveAi();
+    };
     $('#hubModel').addEventListener('input', e => { aiProfiles.aihubmix.model = e.target.value.trim(); saveAi(); });
     $('#aiModel').addEventListener('change', (e) => { AI.model = e.target.value; saveAi(); });
     $('#aiRemember').addEventListener('change', (e) => { AI.remember = e.target.checked; saveAi(); });

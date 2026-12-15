@@ -6,6 +6,7 @@
   const { pos } = g.U;
 
   const ICON = {
+    chair: '<path d="M4 16l13-11 15 4-12 11zM4 16v13l16 4V20M32 9v17l-12 7"/>',
     irregular: '<path d="M3 6h30v9H21v16H12V15H3Z"/>',
     square: '<path d="M6 13l12-6 12 6-12 6z"/><path d="M6 13v12l12 6 12-6V13"/><path d="M18 19v12"/>',
     rect: '<path d="M3 14l11-5 19 5-11 5z"/><path d="M3 14v11l19 5 11-5V14"/><path d="M22 19v11"/>',
@@ -47,12 +48,18 @@
     },
   };
 
+  TYPES.chair = {
+    name:'异形罩 · 斜背椅罩', hint:'摇椅、旋转椅',
+    fields:[['L','进深 D'],['W','正面宽 W'],['H','后高 H'],['F','前高（0 自动估算）'],['hem','底边折边']]
+  };
+  const front = p => pos(p.F) || Math.round(pos(p.H)*65)/100;
   TYPES.irregular = {
     name: '异形罩子', hint: '偏心 T 型 / 多边形',
     switches: [['mode','顶面轮廓',[['tee','T 型'],['custom','自定义多边形']]]],
     fields: [['L','横梁总宽','mode:tee'],['W','整体进深','mode:tee'],['depth','横梁进深','mode:tee'],['stem','竖身宽度','mode:tee'],['left','左侧伸出','mode:tee'],['H','罩高 H'],['hem','底边折边']],
   };
   const DEFAULT_PARAMS = {
+    chair: {L:85,W:75,H:98,F:0,hem:2},
     irregular: {mode:'tee', L:140,W:100,depth:40,stem:50,left:30,H:70,hem:2,coords:'0,0; 120,0; 140,50; 90,100; 0,80'},
     square: { L: 100, H: 70, hem: 2, mode: '3d' },
     rect: { L: 180, W: 120, H: 74, hem: 2 },
@@ -64,7 +71,7 @@
 
   /* 换款时默认启用的“随尺寸”辅料（按 auto 键） */
   const DEFAULT_ACC = {
-    irregular: ['binding'], square: ['binding'], rect: ['binding'], round: ['binding'],
+    chair: ['binding'], irregular: ['binding'], square: ['binding'], rect: ['binding'], round: ['binding'],
     bag: ['webbing', 'zipper'], cushion: ['zipper'], storage: ['drawstring'],
   };
 
@@ -91,6 +98,16 @@
         if (p.mode !== 'flat') add('side', '侧面', L, H + hem, 4);
         hints.binding = 4 * L;
         break;
+      case 'chair': {
+        const F = front(p);
+        add('slope','斜顶面', Math.hypot(L,H-F),W,1);
+        add('front','前幅',W,F+hem,1);
+        add('back','后幅',W,H+hem,1);
+        add('sides','梯形侧幅（对称修裁）',L,Math.max(F,H)+hem,2);
+        if (out.at(-1)?.key==='sides') out.at(-1).netArea=L*((F+H)/2+hem);
+        hints.binding=2*(L+W);
+        break;
+      }
       case 'rect':
         add('top', '顶面', L, W, 1);
         add('fb', '前后面', L, H + hem, 2);
@@ -175,5 +192,5 @@
     { name: '插扣', spec: '25mm 塑料', price: 0.3, unit: '套', usage: 2, weight: 8 },
   ];
 
-  g.Templates = { TYPES, ICON, DEFAULT_PARAMS, DEFAULT_ACC, generate, FABRIC_LIB, ACC_LIB };
+  g.Templates = { front, TYPES, ICON, DEFAULT_PARAMS, DEFAULT_ACC, generate, FABRIC_LIB, ACC_LIB };
 })(window);

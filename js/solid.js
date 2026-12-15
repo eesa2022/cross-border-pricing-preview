@@ -1,8 +1,24 @@
+// Sloped cover, front at +Y. Project the visible faces of the convex shell.
+window.chairSVG = (p,a=.72,t=.36,z=1) => {
+  const w=+p.W/2,d=+p.L/2,h=+p.H,f=window.Templates.front(p);
+  if(!(w>0 && d>0 && h>0)) return '';
+  const c=Math.cos(a),s=Math.sin(a),ct=Math.cos(t),st=Math.sin(t);
+  const v=[[-w,-d,0],[w,-d,0],[w,d,0],[-w,d,0],[-w,-d,h],[w,-d,h],[w,d,f],[-w,d,f]]
+    .map(([x,y,b])=>[x*c-y*s,(x*s+y*c)*st-b*ct]);
+  const bounds=i=>[Math.min(...v.map(q=>q[i])),Math.max(...v.map(q=>q[i]))];
+  const [l,r]=bounds(0),[u,b]=bounds(1),k=z*Math.min(272/(r-l),180/(b-u));
+  const pts=v.map(([x,y])=>[160+(x-(r+l)/2)*k,106+(y-(u+b)/2)*k]);
+  const faces=[[s>0?[1,2,6,5]:[3,0,4,7],'#258b85'],[c>0?[2,3,7,6]:[0,1,5,4],'#52b8a8']];
+  if(st+(h-f)/(2*d)*c*ct>0) faces.push([[4,5,6,7],'#baeee2']);
+  return '<svg viewBox="0 0 320 215" role="img" aria-label="斜背椅罩立体图">'+faces.map(([ids,color])=>
+    '<polygon points="'+ids.map(i=>pts[i].join(',')).join(' ')+'" fill="'+color+'" stroke="#105f59" stroke-width="1.6" stroke-linejoin="round"/>').join('')+'</svg>';
+};
 // Orthographic extrusion. Sort overlapping wall spans by depth at their shared x.
 window.CoverView = (() => {
   const el = document.querySelector('#solid'), flat = document.querySelector('#schemSvg');
   let angle = .58, tilt = .62, zoom = 1, drag, model, show = true;
   function paint() {
+    if(model.chair){el.innerHTML=window.chairSVG(model.chair,angle,tilt,zoom);return;}
     const {points, x, y, width, height, H} = model;
     const c = Math.cos(angle), s = Math.sin(angle), t = Math.sin(tilt);
     const pts = points.map(([u,v]) => {
@@ -31,6 +47,7 @@ window.CoverView = (() => {
   function toggle() {
     el.hidden = !model || !show;
     flat.hidden = !el.hidden;
+    document.querySelector('#switchShape').hidden=!!model?.chair;
     document.querySelector('#solidBar').hidden = !model;
     document.querySelector('#solidTools').hidden = el.hidden;
     document.querySelector('#switchShape').textContent = show?'切换到平面编辑':'查看 3D 立体图';
@@ -49,7 +66,7 @@ window.CoverView = (() => {
   el.onwheel=e=>{e.preventDefault();scale(e.deltaY>0?.9:1.1);};
   document.querySelector('#solidTools').onclick=e=>{
     if(e.target.dataset.zoom) scale(+e.target.dataset.zoom);
-    if(e.target.id==='homeShape'){angle=.58;tilt=.62;zoom=1;paint();}
+    if(e.target.id==='homeShape'){angle=model.chair?.88:.58;tilt=model.chair?.32:.62;zoom=1;paint();}
   };
-  return p=>{model=p?{...window.Outline.measure(p),H:Math.max(0,+p.H||0)}:null;toggle();};
+  return (p,chair)=>{if(chair && !model?.chair){angle=.88;tilt=.32;zoom=1;}if(chair || model?.chair) show=true;model=chair?{chair,H:chair.H}:p?{...window.Outline.measure(p),H:Math.max(0,+p.H||0)}:null;toggle();};
 })();

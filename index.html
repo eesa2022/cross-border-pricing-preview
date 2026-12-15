@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0f2a2e">
 <title>布艺算料核价与跨境选品</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f766e'/%3E%3Cpath d='M8 22h16M8 16h10M8 10h16' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/app.css?v=shape1">
+<link rel="stylesheet" href="css/app.css?v=chair3">
 </head>
 <body>
 
@@ -409,7 +409,7 @@
         <b>点击上传商品尺寸图，或拖入图片 / PDF</b>
         <span class="muted small">JPG / PNG / WebP / PDF，可一次选多个；也可以直接 ⌘V / Ctrl+V 粘贴截图</span>
       </label>
-      <p class="note">本地模式适合清晰的英文尺寸行，如 30″(W) × 34″(D) × 38.5″(H)。分散箭头、多款或复杂图片请用 AI。斜背椅罩按外接长方体估价，请核实前高、辅料和订单数量。</p>
+      <p class="note">本地模式适合清晰的英文尺寸行，如 30″(W) × 34″(D) × 38.5″(H)。分散箭头、多款或复杂图片请用 AI。斜背椅罩缺少前高时暂按后高的 65% 估价，请核实前高、辅料和订单数量。</p>
       <ul class="b-files" id="bFileList"></ul>
       <div class="row-inline">
         <button class="btn primary" data-act="b-run">开始 AI 识别</button>
@@ -425,9 +425,9 @@
           <label class="f wide"><span>服务商</span><select id="aiProvider" class="sel"><option value="aihubmix">AiHubMix</option><option value="claude">Claude</option><option value="deepseek">DeepSeek</option></select></label>
           <label class="f wide"><span>API Key</span><input id="aiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label>
           <label class="f wide"><span>模型</span><select id="aiModel" class="sel"></select>
-            <input id="hubModel" list="hubModels" placeholder="输入或选择模型 ID" autocomplete="off" spellcheck="false" autocapitalize="none" hidden>
-            <datalist id="hubModels"></datalist>
-            <small id="hubHelp" class="muted" hidden>可粘贴 AiHubMix 上的完整模型 ID。使用 Gemini 时请选择支持图片输入的模型。</small></label>
+            <input id="hubModel" type="text" placeholder="输入或选择模型 ID" autocomplete="off" spellcheck="false" autocapitalize="none" hidden>
+            <select id="hubModels" class="sel" aria-label="全部预设模型"></select>
+            <small id="hubHelp" class="muted" hidden>上方可直接填写，下方可选 Gemini 等预设。可粘贴 AiHubMix 上的完整模型 ID。使用 Gemini 时请选择支持图片输入的模型。</small></label>
           <label class="f wide"><span>接口地址</span><input id="aiBase" type="url" placeholder="https://api.anthropic.com"></label>
           <label class="check wide"><input id="aiRemember" type="checkbox"> 在这台设备上记住 Key</label>
         </div>
@@ -487,16 +487,16 @@
 
 <script src="js/util.js"></script>
 <script src="js/outline.js?v=review1"></script>
-<script src="js/templates.js?v=review1"></script>
-<script src="js/schematic.js?v=custommodel1"></script>
+<script src="js/templates.js?v=chair3"></script>
+<script src="js/schematic.js?v=chair3"></script>
 <script src="js/packing.js"></script>
-<script src="js/solid.js?v=1"></script>
-<script src="js/vision.js?v=custommodel1"></script>
+<script src="js/solid.js?v=chair3"></script>
+<script src="js/vision.js?v=chair3"></script>
 <script src="js/packer.js?v=shape1"></script>
 <script src="js/cutplan.js"></script>
 <script src="js/pricing.js"></script>
 <script src="js/market.js"></script>
 <script src="js/xlsx.js"></script>
-<script src="js/app.js?v=custommodel1"></script>
+<script src="js/app.js?v=chair3"></script>
 </body>
 </html>

@@ -168,7 +168,7 @@ input[type=checkbox] { accent-color: var(--acc); width: 15px; height: 15px; marg
 .seg button.on { background: var(--acc); color: #fff; }
 
 /* ---------- 01 款式 ---------- */
-.types { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.types { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
 .type {
   display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px 9px; border-radius: 10px;
   border: 1px solid var(--line); background: #fff; cursor: pointer; text-align: center; color: var(--ink2);
