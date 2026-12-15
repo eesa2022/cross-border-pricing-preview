@@ -1,0 +1,1 @@
+Tesseract.js 6.0.1 and tesseract.js-core (https://github.com/naptha/tesseract.js), English model from https://github.com/tesseract-ocr/tessdata_fast (Apache 2.0).

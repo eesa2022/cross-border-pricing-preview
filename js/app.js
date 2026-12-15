@@ -273,6 +273,7 @@
       $('#shapeNote').textContent = p.mode === 'tee' ? `实际横梁进深 ${+m.depth.toFixed(2)} cm，竖身宽 ${+m.stem.toFixed(2)} cm，左伸 ${+m.left.toFixed(2)} cm，右伸 ${+(m.width-m.left-m.stem).toFixed(2)} cm（超出范围自动限位）` : '当前轮廓 · ' + m.edges.length + ' 条边';
     }
     $('#schemSvg').innerHTML = SC.render(type, p);
+    window.CoverView(type === 'irregular' ? p : null);
     out('schemCap', esc(SC.caption(type, p, T.TYPES[type].name)));
   }
 
@@ -720,7 +721,7 @@
     const visible = t.fields.filter(f => show(f[2]));
     if (tee) {
       h += fieldsHtml(visible.slice(-2));
-      h += `<div class="f wide">拖动绿色编号点调整 T 型，边长单位为厘米。
+      h += `<div class="f wide">切换到平面编辑后，拖动绿色编号点调整 T 型，边长单位为厘米。
         <button type="button" class="btn sm" id="undoT" disabled>撤销上一步</button></div>
         <details style="grid-column:1/-1"><summary>详细调整参数</summary>${fieldsHtml(visible.slice(0,-2))}</details>`;
     } else h += fieldsHtml(visible);
@@ -1404,7 +1405,7 @@
   /* ---------------- 08 批量识别核价 ---------------- */
   const KEY_AI = 'cbp2.ai', KEY_BATCH = 'cbp2.batch';
   const aiSaved = store.get(KEY_AI, {}) || {};
-  let aiProvider = VI.PROVIDERS[aiSaved.provider] ? aiSaved.provider : 'claude';
+  let aiProvider = VI.PROVIDERS[aiSaved.provider] ? aiSaved.provider : 'aihubmix';
   const aiProfiles = {};
   for (const [id, provider] of Object.entries(VI.PROVIDERS)) {
     const saved = aiSaved.profiles?.[id] || (id === 'claude' ? aiSaved : {});
@@ -1466,7 +1467,7 @@
       ${f.status === 'run' ? '' : `<button class="icon" data-f-del="${f.id}" title="移除">×</button>`}</li>`).join('');
     const n = bFiles.filter((f) => f.status === 'wait' || f.status === 'err').length;
     const btn = $('[data-act="b-run"]');
-    btn.disabled = bRunning;
+    $('#offline').disabled = btn.disabled = bRunning;
     btn.textContent = bRunning ? '识别中…' : n ? `开始 AI 识别（${n} 个文件）` : '开始 AI 识别';
   }
   function addFiles(list) {
@@ -1506,7 +1507,7 @@
       return `<tr>
         <td class="muted">${i + 1}</td>
         <td><input data-b="${i}.name" type="text" value="${esc(it.name)}">
-          <div class="tiny muted bsrc" title="${esc(it.srcText || '')}">${esc(it.src)}${it.note ? ' · ' + esc(it.note) : ''}</div></td>
+          <div class="tiny muted bsrc" style="white-space:normal;overflow-wrap:anywhere" title="${esc(it.srcText || '')}">${esc(it.src)}${it.note ? ' · ' + esc(it.note) : ''}</div></td>
         <td><select data-b="${i}.type" class="sel sm">${Object.entries(T.TYPES).filter(([k]) => k !== 'irregular').map(([k, t]) => `<option value="${k}" ${k === it.type ? 'selected' : ''}>${t.name}</option>`).join('')}</select></td>
         <td><div class="bdims">${dims}</div></td>
         <td class="r"><input data-b="${i}.qty" type="number" min="0" step="1" value="${esc(it.qty || '')}" placeholder="${pos(S.pricing.orderQty)}"></td>
@@ -1538,9 +1539,9 @@
     saveBatch();
   }, 250);
 
-  async function runBatch() {
+  async function runBatch(local = false) {
     if (bRunning) return;
-    if (!AI.key) { $('#bApi').open = true; $('#aiKey').focus(); toast('请先在“AI 接口设置”里填写所选服务商的 API Key'); return; }
+    if (!local && !AI.key) { $('#bApi').open = true; $('#aiKey').focus(); toast('请先在“AI 接口设置”里填写所选服务商的 API Key'); return; }
     const todo = bFiles.filter((f) => f.status === 'wait' || f.status === 'err');
     if (!todo.length) { toast('请先添加图片或 PDF'); return; }
     const config = { ...AI };
@@ -1552,8 +1553,8 @@
         const f = todo[next++];
         f.status = 'run'; f.msg = ''; renderFiles();
         try {
-          const res = await VI.recognizeFile(f.file, config);
-          f.status = 'done';
+          const res = local ? await VI.readDimensions(f.file) : await VI.recognizeFile(f.file, config);
+          f.status = res.items.length ? 'done' : 'err';
           f.msg = res.items.length ? `识别到 ${res.items.length} 个产品` : '没有找到尺寸' + (res.note ? '：' + res.note : '');
           res.items.forEach((x) => B.push(Object.assign({ id: uid('b') }, x)));
           found += res.items.length;
@@ -1603,7 +1604,8 @@
     $('#aiModel').value = AI.model;
     $('#aiKey').value = AI.key;
     $('#aiKey').placeholder = provider.keyPlaceholder;
-    $('#aiBase').value = AI.base;
+    $('#aiBase').readOnly = aiProvider === 'aihubmix';
+    $('#aiBase').value = aiProvider === 'aihubmix' ? provider.base : AI.base;
     $('#aiBase').placeholder = provider.base;
     $('#aiRemember').checked = AI.remember;
     out('aiProviderHelp', provider.help);
@@ -1622,6 +1624,8 @@
     $('#aiBase').addEventListener('input', (e) => { AI.base = e.target.value.trim(); saveAi(); });
     $('#aiModel').addEventListener('change', (e) => { AI.model = e.target.value; saveAi(); });
     $('#aiRemember').addEventListener('change', (e) => { AI.remember = e.target.checked; saveAi(); });
+    $('#pictureQuote').onclick = () => { setView('batch'); $('#bFiles').click(); };
+    $('#offline').onclick = () => runBatch(true);
     $('#bFiles').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; });
     const drop = $('#drop');
     ['dragenter', 'dragover'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('over'); }));

@@ -60,6 +60,7 @@
   <section class="card step" data-step="1">
     <header class="card-h">
       <h2>选款式，填成品尺寸</h2>
+      <button class="btn primary sm" id="pictureQuote" style="margin:8px 0">亚马逊看图核价 ↗</button>
       <p class="muted">裁片会按尺寸自动生成，右边示意图同步变化。</p>
     </header>
     <div class="types" id="types"></div>
@@ -68,6 +69,12 @@
         <div class="params" id="params"></div>
       </div>
       <figure class="schem">
+        <div id="solidBar" hidden>
+          <button class="btn sm" id="switchShape"></button>
+          <span id="solidTools"><button class="btn sm" data-zoom=".8">−</button> <button class="btn sm" data-zoom="1.25">＋</button> <button class="btn sm" id="homeShape">复位</button></span>
+        </div>
+        <div id="solid" hidden style="touch-action:none;cursor:grab"></div>
+        <div id="shapeHint" class="tiny muted"></div>
         <div id="schemSvg"></div>
         <figcaption data-o="schemCap"></figcaption>
       </figure>
@@ -392,19 +399,21 @@
 <div class="view" data-view="batch" hidden>
 <section class="card batch" id="m8">
   <header class="card-h">
-    <h2>图片 / PDF 批量识别核价</h2>
+    <h2>亚马逊看图核价 · 图片 / PDF 批量识别</h2>
     <p class="muted">上传产品图、规格表或询价单 PDF，AI 识别出每个产品的成品尺寸和数量，再按当前方案的面料、辅料、工序、包装和税点逐个核价。识别结果可以改，改完价格自动重算。</p>
   </header>
   <div class="b-grid">
     <div class="b-in">
       <label class="drop" id="drop">
         <input type="file" id="bFiles" multiple accept="image/*,application/pdf,.pdf" hidden>
-        <b>把图片或 PDF 拖到这里，或点击选择</b>
-        <span class="muted small">JPG / PNG / WebP / PDF，可一次选多个；也可以直接 Ctrl+V 粘贴截图</span>
+        <b>点击上传商品尺寸图，或拖入图片 / PDF</b>
+        <span class="muted small">JPG / PNG / WebP / PDF，可一次选多个；也可以直接 ⌘V / Ctrl+V 粘贴截图</span>
       </label>
+      <p class="note">本地模式适合清晰的英文尺寸行，如 30″(W) × 34″(D) × 38.5″(H)。分散箭头、多款或复杂图片请用 AI。斜背椅罩按外接长方体估价，请核实前高、辅料和订单数量。</p>
       <ul class="b-files" id="bFileList"></ul>
       <div class="row-inline">
         <button class="btn primary" data-act="b-run">开始 AI 识别</button>
+        <button class="btn sm" id="offline">本地识别英文尺寸 · 免 Key</button>
         <button class="btn ghost sm" data-act="b-clear-files">清空文件</button>
         <span class="muted small" data-o="bStatus"></span>
       </div>
@@ -413,7 +422,7 @@
       <details id="bApi">
         <summary>AI 接口设置 <span class="badge" data-o="bApiState"></span></summary>
         <div class="cfg">
-          <label class="f wide"><span>服务商</span><select id="aiProvider" class="sel"><option value="claude">Claude</option><option value="deepseek">DeepSeek</option></select></label>
+          <label class="f wide"><span>服务商</span><select id="aiProvider" class="sel"><option value="aihubmix">AiHubMix</option><option value="claude">Claude</option><option value="deepseek">DeepSeek</option></select></label>
           <label class="f wide"><span>API Key</span><input id="aiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label>
           <label class="f wide"><span>模型</span><select id="aiModel" class="sel"></select></label>
           <label class="f wide"><span>接口地址</span><input id="aiBase" type="url" placeholder="https://api.anthropic.com"></label>
@@ -478,12 +487,13 @@
 <script src="js/templates.js?v=review1"></script>
 <script src="js/schematic.js?v=shape1"></script>
 <script src="js/packing.js"></script>
-<script src="js/vision.js?v=deepseek1"></script>
+<script src="js/solid.js?v=1"></script>
+<script src="js/vision.js?v=amazon2"></script>
 <script src="js/packer.js?v=shape1"></script>
 <script src="js/cutplan.js"></script>
 <script src="js/pricing.js"></script>
 <script src="js/market.js"></script>
 <script src="js/xlsx.js"></script>
-<script src="js/app.js?v=review1"></script>
+<script src="js/app.js?v=amazon2"></script>
 </body>
 </html>
