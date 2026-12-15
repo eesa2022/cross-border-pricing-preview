@@ -1409,7 +1409,7 @@
   const aiProfiles = {};
   for (const [id, provider] of Object.entries(VI.PROVIDERS)) {
     const saved = aiSaved.profiles?.[id] || (id === 'claude' ? aiSaved : {});
-    const model = provider.models.some(([v]) => v === saved.model) ? saved.model : provider.models[0][0];
+    const model = id === "aihubmix" && typeof saved.model === "string" ? saved.model.trim() : provider.models.some(([v]) => v === saved.model) ? saved.model : provider.models[0][0];
     aiProfiles[id] = { provider: id, key: saved.key || '', model, base: saved.base || '', remember: !!saved.key };
   }
   let AI = aiProfiles[aiProvider];
@@ -1544,6 +1544,7 @@
     if (!local && !AI.key) { $('#bApi').open = true; $('#aiKey').focus(); toast('请先在“AI 接口设置”里填写所选服务商的 API Key'); return; }
     const todo = bFiles.filter((f) => f.status === 'wait' || f.status === 'err');
     if (!todo.length) { toast('请先添加图片或 PDF'); return; }
+    if (!local && !AI.model) { $('#bApi').open = true; $('#hubModel').focus(); toast('请填写 AiHubMix 模型 ID'); return; }
     const config = { ...AI };
     bRunning = true;
     let next = 0, done = 0, found = 0, failed = 0;
@@ -1601,7 +1602,13 @@
     const provider = VI.PROVIDERS[aiProvider];
     $('#aiProvider').value = aiProvider;
     $('#aiModel').innerHTML = provider.models.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
-    $('#aiModel').value = AI.model;
+    const hub = aiProvider === 'aihubmix';
+    $('#aiModel').hidden = hub;
+    $('#hubModel').hidden = $('#hubHelp').hidden = !hub;
+    if (hub) {
+      $('#hubModels').innerHTML = $('#aiModel').innerHTML;
+      $('#hubModel').value = AI.model;
+    } else $('#aiModel').value = AI.model;
     $('#aiKey').value = AI.key;
     $('#aiKey').placeholder = provider.keyPlaceholder;
     $('#aiBase').readOnly = aiProvider === 'aihubmix';
@@ -1622,6 +1629,7 @@
     });
     $('#aiKey').addEventListener('input', (e) => { AI.key = e.target.value.trim(); saveAi(); renderApiState(); });
     $('#aiBase').addEventListener('input', (e) => { AI.base = e.target.value.trim(); saveAi(); });
+    $('#hubModel').addEventListener('input', e => { aiProfiles.aihubmix.model = e.target.value.trim(); saveAi(); });
     $('#aiModel').addEventListener('change', (e) => { AI.model = e.target.value; saveAi(); });
     $('#aiRemember').addEventListener('change', (e) => { AI.remember = e.target.checked; saveAi(); });
     $('#pictureQuote').onclick = () => { setView('batch'); $('#bFiles').click(); };

@@ -13,7 +13,7 @@
   ];
   const PROVIDERS = {
     aihubmix: {
-      models: [['gpt-4o-mini','GPT-4o mini'], ['gpt-4.1-mini','GPT-4.1 mini'], ['gpt-4o','GPT-4o']],
+      models: [['gpt-4o-mini','GPT-4o mini'], ['gemini-2.5-flash','Gemini 2.5 Flash'], ['gemini-2.5-pro','Gemini 2.5 Pro'], ['gpt-4.1-mini','GPT-4.1 mini'], ['gpt-4o','GPT-4o']],
       base: 'https://aihubmix.com/v1', keyPlaceholder: 'sk-…',
       help: '使用 AiHubMix 的模型 API Key（非管理密钥）。仅支持图片，PDF 请先截图。',
     },
@@ -214,7 +214,7 @@
     const result = await chatRequest(cfg, '/chat/completions', JSON.stringify({
       model: cfg.model || PROVIDERS.deepseek.models[0][0],
       messages: [{ role: 'user', content }],
-      response_format: { type: 'json_object' },
+      ...(cfg.provider === 'deepseek' ? {response_format: { type: 'json_object' }} : {}),
       ...(cfg.provider === 'deepseek' ? {thinking:{type:'disabled'},max_tokens:16000} : {max_tokens:4096}),
     }));
     const choice = result.choices?.[0];
@@ -224,7 +224,7 @@
 
   function parseResult(text, fileName, response) {
     let data;
-    try { data = JSON.parse(text); } catch (e) { throw new Error('返回内容无法解析'); }
+    try { data = JSON.parse(String(text).trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'')); } catch (e) { throw new Error('返回内容无法解析'); }
     if (!Array.isArray(data?.items) || data.items.some((item) => !item || typeof item !== 'object')) {
       throw new Error('识别结果缺少有效的产品列表');
     }

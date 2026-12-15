@@ -424,7 +424,10 @@
         <div class="cfg">
           <label class="f wide"><span>服务商</span><select id="aiProvider" class="sel"><option value="aihubmix">AiHubMix</option><option value="claude">Claude</option><option value="deepseek">DeepSeek</option></select></label>
           <label class="f wide"><span>API Key</span><input id="aiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label>
-          <label class="f wide"><span>模型</span><select id="aiModel" class="sel"></select></label>
+          <label class="f wide"><span>模型</span><select id="aiModel" class="sel"></select>
+            <input id="hubModel" list="hubModels" placeholder="输入或选择模型 ID" autocomplete="off" spellcheck="false" autocapitalize="none" hidden>
+            <datalist id="hubModels"></datalist>
+            <small id="hubHelp" class="muted" hidden>可粘贴 AiHubMix 上的完整模型 ID。使用 Gemini 时请选择支持图片输入的模型。</small></label>
           <label class="f wide"><span>接口地址</span><input id="aiBase" type="url" placeholder="https://api.anthropic.com"></label>
           <label class="check wide"><input id="aiRemember" type="checkbox"> 在这台设备上记住 Key</label>
         </div>
@@ -485,15 +488,15 @@
 <script src="js/util.js"></script>
 <script src="js/outline.js?v=review1"></script>
 <script src="js/templates.js?v=review1"></script>
-<script src="js/schematic.js?v=amazon2"></script>
+<script src="js/schematic.js?v=custommodel1"></script>
 <script src="js/packing.js"></script>
 <script src="js/solid.js?v=1"></script>
-<script src="js/vision.js?v=amazon2"></script>
+<script src="js/vision.js?v=custommodel1"></script>
 <script src="js/packer.js?v=shape1"></script>
 <script src="js/cutplan.js"></script>
 <script src="js/pricing.js"></script>
 <script src="js/market.js"></script>
 <script src="js/xlsx.js"></script>
-<script src="js/app.js?v=amazon2"></script>
+<script src="js/app.js?v=custommodel1"></script>
 </body>
 </html>
