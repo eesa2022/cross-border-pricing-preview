@@ -135,10 +135,7 @@
 
   /* 图下方的文字说明 */
   function caption(type, p, typeName) {
-    if (type === 'irregular') {
-      const m = window.Outline.measure(p);
-      return `${p.mode === 'tee' ? 'T 型' : m.edges.length+' 边形'}罩 · ${+m.width.toFixed(2)}×${+m.height.toFixed(2)}×高${p.H} cm · 周长 ${m.edges.reduce((a,b)=>a+b,0).toFixed(1)} cm`;
-    }
+    if (type === 'irregular') return window.Outline.caption(p);
     const v = (k) => n1(pos(p[k]));
     switch (type) {
       case 'square': return p.mode === 'flat' ? `${typeName}（平面盖布）· 边长 ${v('L')}×${v('L')}cm` : `${typeName} · 边长${v('L')}×高${v('H')}cm`;
