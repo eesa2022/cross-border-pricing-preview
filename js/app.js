@@ -264,13 +264,14 @@
 
   function outlineSpec() {
     const p = S.product.params.irregular;
-    return SC.caption('irregular',p) + ' · 顶点(cm) ' + window.Outline.measure(p).points.map(pt=>pt.map(r2).join(',')).join(' / ');
+    const O = window.Outline;
+    return SC.caption('irregular',p) + (O.isProfile(p) ? ' · 侧面轮廓顶点(cm，X 往后 Y 往上) ' : ' · 顶点(cm) ') + O.measure(p).points.map(pt=>pt.map(r2).join(',')).join(' / ');
   }
   function renderSchematic() {
     const type = S.product.type, p = S.product.params[type];
     if (type === 'irregular' && $('#shapeNote')) {
       const m = window.Outline.measure(p);
-      $('#shapeNote').textContent = p.mode === 'tee' ? `实际横梁进深 ${+m.depth.toFixed(2)} cm，竖身宽 ${+m.stem.toFixed(2)} cm，左伸 ${+m.left.toFixed(2)} cm，右伸 ${+(m.width-m.left-m.stem).toFixed(2)} cm（超出范围自动限位）` : '当前轮廓 · ' + m.edges.length + ' 条边';
+      $('#shapeNote').textContent = window.Outline.isProfile(p) ? `侧片 ${+m.depth.toFixed(1)}×${+m.height.toFixed(1)} cm ×2 片 · 围条 ${+m.bandLen.toFixed(1)} cm 长 × ${+m.width.toFixed(1)} cm 宽 · 罩口一圈 ${+(2*(m.depth+m.width)).toFixed(1)} cm` : p.mode === 'tee' ? `实际横梁进深 ${+m.depth.toFixed(2)} cm，竖身宽 ${+m.stem.toFixed(2)} cm，左伸 ${+m.left.toFixed(2)} cm，右伸 ${+(m.width-m.left-m.stem).toFixed(2)} cm（超出范围自动限位）` : '当前轮廓 · ' + m.edges.length + ' 条边';
     }
     $('#schemSvg').innerHTML = SC.render(type, p);
     out('schemCap', esc(SC.caption(type, p, T.TYPES[type].name)));
@@ -706,10 +707,12 @@
     const show = (cond) => {
       if (!cond) return true;
       const [k, v] = cond.split(':');
-      return v ? p[k] === v : !!p[k];
+      return v ? v.split('|').includes(p[k]) : !!p[k];
     };
     let h = '';
-    (t.switches || []).forEach(([k, label, opts]) => {
+    (t.switches || []).forEach((sw) => {
+      const [k, label, cond, opts] = sw.length > 3 ? sw : [sw[0], sw[1], '', sw[2]];
+      if (!show(cond)) return;
       h += `<div class="f"><span>${label}</span><span class="seg" data-seg="product.params.${type}.${k}">${opts.map(([v, l]) => `<button data-v="${v}" class="${p[k] === v ? 'on' : ''}">${l}</button>`).join('')}</span></div>`;
     });
     if (t.toggles) h += `<div class="f wide"><span>结构开关</span><div class="toggles">${t.toggles.map(([k, l]) =>
@@ -724,16 +727,24 @@
         <button type="button" class="btn sm" id="undoT" disabled>撤销上一步</button></div>
         <details style="grid-column:1/-1"><summary>详细调整参数</summary>${fieldsHtml(visible.slice(0,-2))}</details>`;
     } else h += fieldsHtml(visible);
+    const polyMode = type === 'irregular' && (p.mode === 'custom' || p.mode === 'profile');
+    const coordKey = p.mode === 'profile' ? 'prof' : 'coords';
     if (type === 'irregular') {
-      if (p.mode === 'custom') h += `<div class="f wide"><b>直接拖动图上的绿色编号点</b>
-        <p class="note">拖动边上的 ＋ 增加拐角。边长单位为厘米，松手后自动核价。</p>
+      if (p.mode === 'chair') h += `<div class="f wide"><p class="note">照椅子侧面量尺寸：进深、后背高、前高；靠背顶厚 = 后上角平的一段，座深 = 前面平的一段。形状不合适可以
+        <button type="button" class="btn sm" id="toProfile">改成自定义侧面（拖动调整）</button></p></div>`;
+      if (polyMode) h += `<div class="f wide"><b>直接拖动图上的绿色编号点</b>
+        <p class="note">${p.mode === 'profile' ? '这是罩子的侧面轮廓：贴着虚线（地面）的边是罩口，其余边都由围条包住。' : '这是罩子的顶面俯视轮廓。'}拖动边上的 ＋ 增加拐角，松手后自动核价。</p>
         <button type="button" class="btn sm" id="undoShape" disabled>撤销上一步</button></div>
-        <details style="grid-column:1/-1"><summary>高级设置 · 精确输入坐标</summary><label class="f wide"><span>沿外沿依次填写 X,Y（cm），向右、向下为正，自动闭合</span>
-        <textarea id="coords" rows="5">${esc(p.coords.split(';').map(x=>x.trim()).join('\n'))}</textarea></label>
+        <details style="grid-column:1/-1"><summary>高级设置 · 精确输入坐标</summary><label class="f wide"><span>${p.mode === 'profile' ? '沿外沿依次填写 X,Y（cm），X 往后、Y 往上为正，地面 Y=0，自动闭合' : '沿外沿依次填写 X,Y（cm），向右、向下为正，自动闭合'}</span>
+        <textarea id="coords" rows="5">${esc(String(p[coordKey]).split(';').map(x=>x.trim()).join('\n'))}</textarea></label>
         <button type="button" class="btn sm primary" id="applyOutline">应用轮廓</button></details>`;
-      h += '<p class="note wide" id="shapeNote"></p><p class="note wide">顶面按外接矩形备料，沿轮廓修裁。侧围按相邻编号逐边生成，罩高填 0 可做平面盖布。</p>';
+      h += '<p class="note wide" id="shapeNote"></p><p class="note wide">' + (window.Outline.isProfile(p)
+        ? '做法同户外椅子罩：两片侧片按侧面轮廓裁（左右镜像），围条宽 = 罩宽，从前面贴地绕过顶面到后面贴地；两条侧缝压嵌条，底边穿抽绳。侧片按外接矩形备料，两片可头尾对插省料。'
+        : '顶面按外接矩形备料，沿轮廓修裁。侧围按相邻编号逐边生成，罩高填 0 可做平面盖布。') + '</p>';
     }
     $('#params').innerHTML = h;
+    const host = $('#schemSvg');
+    host.onpointerdown = host.onpointermove = host.onpointerup = host.onpointercancel = host.onlostpointercapture = null;
     if (tee) {
       const steps = [];
       const update = values => {
@@ -745,18 +756,23 @@
         recompute(true);
       };
       $('#undoT').onclick = () => update(steps.pop());
-      window.Outline.edit($('#schemSvg'), p, values => {
+      window.Outline.edit(host, p, values => {
         steps.push(Object.fromEntries(Object.keys(values).map(key => [key,p[key]])));
         update(values);
       }, toast);
       return;
     }
+    if ($('#toProfile')) $('#toProfile').onclick = () => {
+      p.prof = window.Outline.chairPoints(p).map(pt => pt.join(',')).join('; ');
+      p.mode = 'profile';
+      syncTemplate(S, false); renderParams(); renderPieces(); recompute(true);
+    };
     if (!$('#applyOutline')) return;
     const history = [];
     function changeOutline(text, undo = false) {
-      try { window.Outline.parse(text); } catch (error) { toast(error.message); return; }
-      if (!undo) history.push(p.coords);
-      p.coords = text;
+      try { window.Outline.parse(text, { profile: p.mode === 'profile' }); } catch (error) { toast(error.message); return; }
+      if (!undo) history.push(p[coordKey]);
+      p[coordKey] = text;
       $('#coords').value = text.replaceAll(';', '\n');
       $('#undoShape').disabled = !history.length;
       syncTemplate(S, false);
@@ -765,7 +781,7 @@
     }
     $('#applyOutline').onclick = () => changeOutline($('#coords').value);
     $('#undoShape').onclick = () => changeOutline(history.pop(), true);
-    window.Outline.edit($('#schemSvg'), p, changeOutline, toast);
+    window.Outline.edit(host, p, changeOutline, toast);
   }
 
   function fabricLabel(f) {

@@ -6,7 +6,7 @@
   const { pos } = g.U;
 
   const ICON = {
-    irregular: '<path d="M3 6h30v9H21v16H12V15H3Z"/>',
+    irregular: '<path d="M7 31V12l14-6h8v25"/><path d="M7 12l7 3h15"/><path d="M14 15v16"/>',
     square: '<path d="M6 13l12-6 12 6-12 6z"/><path d="M6 13v12l12 6 12-6V13"/><path d="M18 19v12"/>',
     rect: '<path d="M3 14l11-5 19 5-11 5z"/><path d="M3 14v11l19 5 11-5V14"/><path d="M22 19v11"/>',
     round: '<ellipse cx="18" cy="11" rx="12" ry="5"/><path d="M6 11v14c0 2.8 5.4 5 12 5s12-2.2 12-5V11"/>',
@@ -48,12 +48,21 @@
   };
 
   TYPES.irregular = {
-    name: '异形罩子', hint: '偏心 T 型 / 多边形',
-    switches: [['mode','顶面轮廓',[['tee','T 型'],['custom','自定义多边形']]]],
-    fields: [['L','横梁总宽','mode:tee'],['W','整体进深','mode:tee'],['depth','横梁进深','mode:tee'],['stem','竖身宽度','mode:tee'],['left','左侧伸出','mode:tee'],['H','罩高 H'],['hem','底边折边']],
+    name: '异形罩子', hint: '椅子罩 / 侧面轮廓 / T 型',
+    switches: [
+      ['mode','做法',[['chair','椅子罩'],['profile','自定义侧面'],['tee','T 型顶面'],['custom','自定义顶面']]],
+      ['band','围条','mode:chair|profile',[['one','一整条（前→顶→后）'],['split','按拐角分片']]],
+    ],
+    fields: [
+      ['cw','罩宽 W（左右）','mode:chair|profile'],['cd','进深 D（前后）','mode:chair'],['ch','后背高 H','mode:chair'],
+      ['cf','前高（座前沿）','mode:chair'],['cs','座深（0 = 直接斜上）','mode:chair'],['ct','靠背顶厚（0 = 尖顶）','mode:chair'],
+      ['L','横梁总宽','mode:tee'],['W','整体进深','mode:tee'],['depth','横梁进深','mode:tee'],['stem','竖身宽度','mode:tee'],['left','左侧伸出','mode:tee'],
+      ['H','罩高 H','mode:tee|custom'],['hem','底边折边'],
+    ],
   };
   const DEFAULT_PARAMS = {
-    irregular: {mode:'tee', L:140,W:100,depth:40,stem:50,left:30,H:70,hem:2,coords:'0,0; 120,0; 140,50; 90,100; 0,80'},
+    irregular: {mode:'chair', band:'one', cw:76, cd:86, ch:98, cf:62, cs:0, ct:22, prof:'0,0; 0,62; 64,98; 86,98; 86,0',
+      L:140,W:100,depth:40,stem:50,left:30,H:70,hem:2,coords:'0,0; 120,0; 140,50; 90,100; 0,80'},
     square: { L: 100, H: 70, hem: 2, mode: '3d' },
     rect: { L: 180, W: 120, H: 74, hem: 2 },
     round: { D: 120, H: 70, hem: 2 },
@@ -64,7 +73,7 @@
 
   /* 换款时默认启用的“随尺寸”辅料（按 auto 键） */
   const DEFAULT_ACC = {
-    irregular: ['binding'], square: ['binding'], rect: ['binding'], round: ['binding'],
+    irregular: ['binding', 'drawstring'], square: ['binding'], rect: ['binding'], round: ['binding'],
     bag: ['webbing', 'zipper'], cushion: ['zipper'], storage: ['drawstring'],
   };
 
@@ -79,11 +88,32 @@
 
     switch (type) {
       case 'irregular': {
-        const m = g.Outline.measure(p);
-        add('top', '异形顶面（外接矩形，按轮廓修裁）', m.width, m.height, 1);
-        out[0].netArea = m.area;
-        if (H > 0) m.edges.forEach((length,i) => add('edge'+i, '侧围 '+(i+1)+'–'+((i+1)%m.edges.length+1), length, H+hem, 1));
-        hints.binding = m.edges.reduce((sum,n)=>sum+n,0);
+        const O = g.Outline, m = O.measure(p);
+        if (O.isProfile(p)) {
+          // 椅子罩做法：2 片侧片（侧面轮廓，左右镜像）+ 围条（宽 = 罩宽 W，从前面贴地绕过顶面到后面贴地）
+          add('side', '侧片（左右镜像各 1，外接矩形下料）', m.depth, m.height + hem, 2);
+          out[0].netArea = m.area + m.bottomLen * hem;
+          const names = O.bandNames(m);
+          m.chains.forEach((chain, c) => {
+            const lens = chain.map(i => m.edges[i]);
+            if (p.band === 'split') {
+              chain.forEach((i, k) => add('band' + c + '_' + k, names[c][k],
+                m.edges[i] + (k === 0 ? hem : 0) + (k === chain.length - 1 ? hem : 0), m.width, 1));
+            } else {
+              const total = lens.reduce((a, b) => a + b, 0) + 2 * hem;
+              add('band' + c, '围条（' + names[c].join('→') + '，一整条）', total, m.width, 1);
+            }
+          });
+          hints.binding = 2 * m.bandLen;                  // 两条侧片缝线各压一道嵌条
+          hints.drawstring = 2 * (m.depth + m.width) + 40; // 底边一圈抽绳 + 打结余量
+        } else {
+          add('top', '异形顶面（外接矩形，按轮廓修裁）', m.width, m.height, 1);
+          out[0].netArea = m.area;
+          if (H > 0) m.edges.forEach((length,i) => add('edge'+i, '侧围 '+(i+1)+'–'+((i+1)%m.edges.length+1), length, H+hem, 1));
+          const perim = m.edges.reduce((sum,n)=>sum+n,0);
+          hints.binding = perim;
+          hints.drawstring = H > 0 ? perim + 40 : 0;
+        }
         break;
       }
       case 'square':
