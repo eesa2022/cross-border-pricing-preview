@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0f2a2e">
 <title>布艺算料核价与跨境选品</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f766e'/%3E%3Cpath d='M8 22h16M8 16h10M8 10h16' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="css/app.css?v=section1">
+<link rel="stylesheet" href="css/app.css?v=meeting1">
 </head>
 <body>
 
@@ -37,6 +37,8 @@
         <button data-act="print-quote">打印对外报价单</button>
         <button data-act="print-cost">打印内部成本核算表</button>
         <button data-act="print-cut">打印下料单</button>
+        <button data-act="print-material">单独打印配料单</button>
+        <button data-act="print-both">合打下料单与配料单</button>
         <button data-act="xlsx">导出 Excel（全部表）</button>
       </div>
     </div>
@@ -93,7 +95,7 @@
   <section class="card step" data-step="2" hidden>
     <header class="card-h">
       <h2>面料与排料</h2>
-      <p class="muted">填门幅和单价就能算出单件用布。下料尺寸 = 净尺寸 + 2 × 缝份，超出门幅的裁片自动拆片拼接。</p>
+      <p class="muted">填门幅和单价就能算出单件用布。每条缝合边加一次缝份，侧围高度已含底部折边，仅顶部加缝份，超出门幅的裁片自动拆片拼接。</p>
     </header>
     <div id="fabrics" class="fabrics"></div>
     <div class="row-inline">
@@ -198,19 +200,20 @@
       </fieldset>
       <fieldset>
         <legend>外箱</legend>
-        <label class="f wide"><span>外箱外径 长 × 宽 × 高</span><span class="in three"><input data-k="packaging.carton.L" type="number" min="0" step="any"><input data-k="packaging.carton.W" type="number" min="0" step="any"><input data-k="packaging.carton.H" type="number" min="0" step="any"><i>cm</i></span></label>
+        <label class="f wide"><span>外箱内径 长 × 宽 × 高</span><span class="in three"><input data-k="packaging.carton.L" type="number" min="0" step="any"><input data-k="packaging.carton.W" type="number" min="0" step="any"><input data-k="packaging.carton.H" type="number" min="0" step="any"><i>cm</i></span></label>
         <label class="f"><span>纸箱单价</span><span class="in"><input data-k="packaging.carton.price" type="number" min="0" step="any"><i>元/个</i></span></label>
         <div class="f wide"><span>每箱件数</span>
           <div class="row-inline tight">
-            <span class="seg" data-seg="packaging.carton.mode"><button data-v="auto">按外箱尺寸自动算</button><button data-v="manual">自定义件数</button></span>
+            <span class="seg" data-seg="packaging.carton.mode"><button data-v="auto">按内径自动算</button><button data-v="manual">自定义件数</button></span>
             <span class="in sm" id="perCtnBox"><input data-k="packaging.carton.perCtn" type="number" min="1" step="1"><i>件/箱</i></span>
           </div>
         </div>
       </fieldset>
     </div>
     <details class="more">
-      <summary>更多设置：壁厚、空箱重、毛重上限、是否计入核价</summary>
+      <summary>更多设置：实测外径、壁厚、空箱重、毛重上限、是否计入核价</summary>
       <div class="cfg three">
+        <label class="f wide"><span>实测外径 · 仅用于物流，留空按内径加两侧壁厚</span><span class="in three"><input data-k="packaging.carton.outerL" type="number" placeholder="长" min="0" step="any"><input data-k="packaging.carton.outerW" type="number" placeholder="宽" min="0" step="any"><input data-k="packaging.carton.outerH" type="number" placeholder="高" min="0" step="any"><i>cm</i></span></label>
         <label class="f"><span>纸箱壁厚</span><span class="in"><input data-k="packaging.carton.wall" type="number" min="0" step="0.1"><i>cm</i></span></label>
         <label class="f"><span>空箱重量</span><span class="in"><input data-k="packaging.carton.kg" type="number" min="0" step="any"><i>kg</i></span></label>
         <label class="f"><span>单箱毛重上限</span><span class="in"><input data-k="packaging.carton.maxKg" type="number" min="0" step="any" placeholder="不限"><i>kg</i></span></label>
@@ -346,6 +349,8 @@
     <label class="check"><input data-k="cut.showPrice" type="checkbox"> 显示单价和金额</label>
     <div class="cut-act">
       <button class="btn primary" data-act="print-cut">打印下料单</button>
+        <button class="btn" data-act="print-material">单独打印配料单</button>
+        <button class="btn" data-act="print-both">合打下料单与配料单</button>
       <button class="btn" data-act="cut-xlsx">导出 Excel</button>
     </div>
   </div>
@@ -486,18 +491,18 @@
 <div id="toast" role="status"></div>
 
 <script src="js/util.js"></script>
-<script src="js/outline.js?v=review1"></script>
+<script src="js/outline.js?v=meeting1"></script>
 <script src="js/sections.js?v=section1"></script>
-<script src="js/templates.js?v=section1"></script>
+<script src="js/templates.js?v=meeting1"></script>
 <script src="js/schematic.js?v=section1"></script>
-<script src="js/packing.js"></script>
-<script src="js/solid.js?v=section1"></script>
+<script src="js/packing.js?v=meeting1"></script>
+<script src="js/solid.js?v=meeting1"></script>
 <script src="js/vision.js?v=section1"></script>
-<script src="js/packer.js?v=shape1"></script>
-<script src="js/cutplan.js"></script>
+<script src="js/packer.js?v=meeting1"></script>
+<script src="js/cutplan.js?v=meeting1"></script>
 <script src="js/pricing.js"></script>
 <script src="js/market.js"></script>
 <script src="js/xlsx.js"></script>
-<script src="js/app.js?v=section1"></script>
+<script src="js/app.js?v=meeting1"></script>
 </body>
 </html>

@@ -36,7 +36,7 @@
           const area = 2 * (o[0] * o[1] + o[1] * o[2] + o[0] * o[2]);
           const spare = nx * ny * nz - n;
           if (o[0] > 120) return; // 单边过长不好搬运
-          if (!best || spare < best.spare || (spare === best.spare && area < best.area)) best = { nx, ny, nz, outer: o, area, spare };
+          if (!best || spare < best.spare || (spare === best.spare && area < best.area)) best = { nx, ny, nz, outer: o, inner: o.map(v=>Math.round((v-2*wall)*100)/100), area, spare };
         });
       }
     }
@@ -47,8 +47,11 @@
     const U = pk.unit || {}, C = pk.carton || {};
     const u = [pos(U.L), pos(U.W), pos(U.H)];
     const wall = pos(C.wall);
-    const outer = [pos(C.L), pos(C.W), pos(C.H)];
-    const inner = outer.map((v) => Math.max(0, v - 2 * wall));
+    const inner = [pos(C.L), pos(C.W), pos(C.H)];
+    const estimated = inner.map(v=>v>0?Math.round((v+2*wall)*100)/100:0);
+    const measured = [C.outerL,C.outerW,C.outerH].map(v=>pos(v));
+    const valid = measured.every((v,i)=>inner[i]>0 && v>=inner[i]);
+    const outer = valid ? measured : estimated;
     const auto = fit(u, inner);
     const manual = C.mode === 'manual';
     const perCtn = manual ? Math.max(0, Math.floor(pos(C.perCtn))) : auto.n;
@@ -63,9 +66,11 @@
     const fillRate = perCtn > 0 && inner.every((v) => v > 0) ? Math.min(1, (perCtn * u[0] * u[1] * u[2]) / (inner[0] * inner[1] * inner[2])) : 0;
 
     const warnings = [];
+    if (measured.some(Boolean) && !valid) warnings.push('实测外径须填全且不小于内径，暂按壁厚估算物流体积。');
+    if (inner.some(v=>!v)) warnings.push('请填写完整的外箱内径。');
     if (!u.every((v) => v > 0)) warnings.push('请填写单品包装的长、宽、高。');
     else if (!manual && outer.every((v) => v > 0) && auto.n === 0) warnings.push('单品包装比外箱内径还大，一件也放不下：请加大外箱或改小包装。');
-    if (manual && auto.n > 0 && perCtn > auto.n)
+    if (manual && perCtn > auto.n)
       warnings.push(`按外箱内径整齐码放最多 ${auto.n} 件，手填 ${perCtn} 件需要折叠或压缩，请实际装箱核对。`);
     const maxKg = pos(C.maxKg);
     if (maxKg > 0 && perCtn > 0 && grossKg > maxKg) {
@@ -75,7 +80,7 @@
     const containers = cbm > 0 && perCtn > 0 ? CONTAINERS.map(([k, v]) => ({ k, ctns: Math.floor(v / cbm), pcs: Math.floor(v / cbm) * perCtn })) : [];
 
     return {
-      u, inner, outer, auto, manual, perCtn, unitG, ctnKg, grossKg, cbm, qty, cartons, lastCtn, perUnitCost, fillRate,
+      u, inner, outer, measured:valid, auto, manual, perCtn, unitG, ctnKg, grossKg, cbm, qty, cartons, lastCtn, perUnitCost, fillRate,
       totalKg: cartons * ctnKg + qty * unitG / 1000, totalCbm: cartons * cbm, warnings, containers,
       suggest: suggest(u, perCtn, wall),
     };

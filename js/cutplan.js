@@ -10,7 +10,7 @@
 
   function packCached(fabric, pcs, k) {
     const key = JSON.stringify([fabric.width, fabric.selvedge, fabric.shrinkL, fabric.shrinkW,
-      pcs.map((p) => [p.id, p.l, p.w, p.seam, p.qty, p.rotate, p.shape]), k]);
+      pcs.map((p) => [p.id, p.l, p.w, p.hemmed, p.seam, p.qty, p.rotate, p.shape]), k]);
     if (cache.has(key)) return cache.get(key);
     const r = PK.packFabric(Object.assign({}, fabric, { endLoss: 0 }), pcs, k);
     if (cache.size > 300) cache.clear();
@@ -135,7 +135,7 @@
     });
     const u = st.packaging.unit, c = st.packaging.carton;
     rows.push({ kind: '包材', name: u.kind || '单品包装', spec: `${pos(u.L)}×${pos(u.W)}×${pos(u.H)}cm`, unit: '个', per: 1, qty: P.qty, price: pos(u.price), amount: P.qty * pos(u.price) });
-    if (pkg.cartons) rows.push({ kind: '包材', name: '外箱', spec: `${pos(c.L)}×${pos(c.W)}×${pos(c.H)}cm，每箱 ${pkg.perCtn} 件`, unit: '个', per: 1 / pkg.perCtn, qty: pkg.cartons, price: pos(c.price), amount: pkg.cartons * pos(c.price), note: pkg.lastCtn !== pkg.perCtn ? `尾箱 ${pkg.lastCtn} 件` : '' });
+    if (pkg.cartons) rows.push({ kind: '包材', name: '外箱', spec: `内径 ${pos(c.L)}×${pos(c.W)}×${pos(c.H)}cm，每箱 ${pkg.perCtn} 件`, unit: '个', per: 1 / pkg.perCtn, qty: pkg.cartons, price: pos(c.price), amount: pkg.cartons * pos(c.price), note: pkg.lastCtn !== pkg.perCtn ? `尾箱 ${pkg.lastCtn} 件` : '' });
     return rows;
   }
 

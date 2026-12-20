@@ -393,7 +393,7 @@ details[open] { padding-bottom: 12px; }
 /* ---------- 下料表 ---------- */
 .cut-cfg { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)) auto; gap: 10px 12px; align-items: end; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--soft); }
 .cut-cfg .check { grid-column: 1 / 3; }
-.cut-cfg .cut-act { grid-column: 3 / -1; display: flex; gap: 8px; justify-content: flex-end; }
+.cut-cfg .cut-act { grid-column: 3 / -1; display: flex; flex-wrap:wrap; gap: 8px; justify-content: flex-end; }
 #cutView > .muted.small { margin: 8px 2px 0; }
 .cut-sum { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .cutf { margin-top: 18px; border: 1px solid var(--line); border-left: 4px solid var(--c, var(--acc)); border-radius: 12px; padding: 14px 16px; background: #fff; }
@@ -528,3 +528,10 @@ dialog::backdrop { background: rgba(15, 23, 42, .45); }
   .cutdoc .table-wrap { border: 0; border-radius: 0; overflow: visible; }
   .cutdoc .alert { border: 1px solid #999; padding: 3pt 5pt; font-size: 9pt; margin-top: 4pt; }
 }
+
+.curveGrid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:8px 0}
+.curveGrid label {font-size:12px;color:var(--ink2)}
+.curveGrid input,.curveGrid select {display:block;width:100%;margin-top:4px}
+#coords {padding:9px 12px;border-radius:8px;border:1px solid var(--line);resize:vertical;font:14px/1.5 ui-monospace,monospace}
+#solid:not([hidden]) ~ #schemSvg:not([hidden]) {border-top:1px solid var(--line);margin-top:8px}
+@media print {.cutdoc tr,.cutdoc .sign{break-inside:avoid}.cutdoc td{overflow-wrap:anywhere}}

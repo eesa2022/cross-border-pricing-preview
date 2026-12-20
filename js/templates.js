@@ -1,6 +1,6 @@
 /* 模块 01：款式与参数化结构模板 → 初始裁片
  * 约定：裁片 l = 经向（沿布卷长度方向），w = 纬向（横跨门幅方向），单位 cm，均为净尺寸；
- * 缝份由裁片自身的 seam 字段统一加上（下料 = 净 + 2×缝份）。 */
+ * 缝份由裁片自身的 seam 字段统一加上（折边侧不另加缝份）。 */
 (function (g) {
   'use strict';
   const { pos } = g.U;
@@ -56,16 +56,16 @@
   const front = p => pos(p.F) || Math.round(pos(p.H)*65)/100;
   TYPES.irregular = {
     name: '异形罩', hint: '分段 / 斜背 / 多边形',
-    switches: [['mode','顶面轮廓',[['tee','T 型'],['custom','自定义多边形']]]],
+    switches: [['mode','顶面轮廓',[['tee','T 型'],['custom','自定义直线 / 弧线']]]],
     fields: [['L','横梁总宽','mode:tee'],['W','整体进深','mode:tee'],['depth','横梁进深','mode:tee'],['stem','竖身宽度','mode:tee'],['left','左侧伸出','mode:tee'],['H','罩高 H'],['hem','底边折边']],
   };
   const DEFAULT_PARAMS = {
-    profile:{L:150,W:80,H:100,hem:2,sections:[[0,75,60],[45,100,100],[100,90,95]]},
-    chair: {L:85,W:75,H:98,F:0,hem:2},
-    irregular: {mode:'tee', L:140,W:100,depth:40,stem:50,left:30,H:70,hem:2,coords:'0,0; 120,0; 140,50; 90,100; 0,80'},
-    square: { L: 100, H: 70, hem: 2, mode: '3d' },
-    rect: { L: 180, W: 120, H: 74, hem: 2 },
-    round: { D: 120, H: 70, hem: 2 },
+    profile:{L:150,W:80,H:100,hem:4,sections:[[0,75,60],[45,100,100],[100,90,95]]},
+    chair: {L:85,W:75,H:98,F:0,hem:4},
+    irregular: {mode:'tee', L:140,W:100,depth:40,stem:50,left:30,H:70,hem:4,coords:'0,0; 120,0; 140,50; 90,100; 0,80'},
+    square: { L: 100, H: 70, hem: 4, mode: '3d' },
+    rect: { L: 180, W: 120, H: 74, hem: 4 },
+    round: { D: 120, H: 70, hem: 4 },
     bag: { L: 40, W: 12, H: 35, handleLen: 60, handleW: 3, body: 'split', lining: true, pockets: false, handles: true, zipper: false },
     cushion: { L: 60, W: 60, H: 8, cushionZip: true },
     storage: { L: 60, W: 30, H: 45, casing: 4 },
@@ -167,6 +167,10 @@
         hints.drawstring = 2 * (L + W) + 40;
         break;
       }
+    }
+    // All side templates store height including the hem on the second axis.
+    if ('hem' in p) for (const piece of out) {
+      piece.hemmed = !/^(top|slope|roof)/.test(piece.key);
     }
     return { pieces: out, hints, needLining };
   }

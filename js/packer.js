@@ -9,13 +9,16 @@
   const EPS = 1e-6;
 
   /* 一片裁片 → 可选摆放方向（含缝份、缩水），放不下门幅时自动拼接拆分 */
+  function cutWidth(pc) {
+    return pos(pc.w)+(pc.hemmed?1:2)*pos(pc.seam);
+  }
   function expandPiece(pc, fabric, U) {
     const s = pos(pc.seam);
     const kL = 1 + pos(fabric.shrinkL) / 100;
     const kW = 1 + pos(fabric.shrinkW) / 100;
     const l = pos(pc.l), w = pos(pc.w);
-    const o0 = { a: (l + 2 * s) * kL, b: (w + 2 * s) * kW, rot: false, netAcross: w, netAlong: l };
-    const o1 = { a: (w + 2 * s) * kL, b: (l + 2 * s) * kW, rot: true, netAcross: l, netAlong: w };
+    const o0 = { a: (l + 2 * s) * kL, b: cutWidth(pc) * kW, rot: false, netAcross: w, netAlong: l };
+    const o1 = { a: cutWidth(pc) * kL, b: (l + 2 * s) * kW, rot: true, netAcross: l, netAlong: w };
     const opts = pc.rotate ? [o0, o1] : [o0];
     const fit = opts.filter((o) => o.b <= U + EPS);
     if (fit.length) return { panels: 1, orients: fit, split: false };
@@ -23,9 +26,11 @@
     // 超门幅：沿纬向拆成 n 片拼接，每条拼缝两侧各加一道缝份
     const base = pc.rotate && o1.netAcross < o0.netAcross ? o1 : o0;
     if (2 * s * kW >= U) return { error: '缝份大于可用门幅' };
+    // Split into equal cut widths. A folded bottom replaces just one outside seam.
+    const across = base.netAcross - (pc.hemmed && !base.rot ? s : 0);
     let n = 2;
-    while ((base.netAcross / n + 2 * s) * kW > U + EPS && n < 50) n++;
-    const panel = { a: base.a, b: (base.netAcross / n + 2 * s) * kW, rot: base.rot, netAcross: base.netAcross / n, netAlong: base.netAlong };
+    while ((across / n + 2 * s) * kW > U + EPS && n < 50) n++;
+    const panel = { a: base.a, b: (across / n + 2 * s) * kW, rot: base.rot, netAcross: base.netAcross / n, netAlong: base.netAlong };
     return { panels: n, orients: [panel], split: true };
   }
 
@@ -169,7 +174,7 @@
     const tried = new Set();
     for (const pc of pieces) {
       const s = pos(pc.seam);
-      const cands = [pos(pc.w)];
+      const cands = pc.hemmed ? [] : [pos(pc.w)];
       if (pc.rotate) cands.push(pos(pc.l));
       for (const net of cands) {
         const key = net + '|' + s;
@@ -183,7 +188,7 @@
         let count = 0;
         pieces.forEach((p) => {
           if (pos(p.seam) !== s) return;
-          if (pos(p.w) === net || (p.rotate && pos(p.l) === net)) { names.push(p.name); count += pos(p.qty); }
+          if ((!p.hemmed && pos(p.w) === net) || (p.rotate && pos(p.l) === net)) { names.push(p.name); count += pos(p.qty); }
         });
         if (count * sets < 2) continue;
 
@@ -193,7 +198,7 @@
           const reduce = Math.ceil((need / kW) * 10 - 1e-6) / 10;
           const trial = pieces.map((p) => {
             if (pos(p.seam) !== s) return p;
-            if (pos(p.w) === net) return Object.assign({}, p, { w: net - reduce });
+            if (!p.hemmed && pos(p.w) === net) return Object.assign({}, p, { w: net - reduce });
             if (p.rotate && pos(p.l) === net) return Object.assign({}, p, { l: net - reduce });
             return p;
           });
@@ -224,5 +229,5 @@
     return size.concat(width);
   }
 
-  g.Packer = { packFabric, widthHints, expandPiece };
+  g.Packer = { cutWidth, packFabric, widthHints, expandPiece };
 })(window);

@@ -34,6 +34,7 @@ window.CoverView = (() => {
     const at = ([[a,b],[d,e]],u) => b+(e-b)*(u-a)/(d-a);
     // Disjoint spans impose no order. Draw only once all farther neighbours are drawn.
     let walls = '';
+    const smooth=points.length>model.handles.length;
     while (faces.length && h) {
       const i = faces.findIndex(f=>!faces.some(g=>{
         const l=Math.max(f[0][0],g[0][0]), r=Math.min(f[1][0],g[1][0]);
@@ -41,17 +42,19 @@ window.CoverView = (() => {
       }));
       const [[a,b]]=faces.splice(i,1);
       const slope = Math.atan2((b[1]-a[1])/t,b[0]-a[0]);
-      walls += poly([a,b,[b[0],b[1]+h],[a[0],a[1]+h]],'hsl(174 48% '+(51-16*Math.sin(slope))+'%)');
+      const fill='hsl(174 48% '+(51-16*Math.sin(slope))+'%)';
+      const face=poly([a,b,[b[0],b[1]+h],[a[0],a[1]+h]],fill);
+      walls+=smooth?face.replace('#115e59',fill).replace('stroke-width="1.2"','stroke-width="0.65"'):face;
     }
     el.innerHTML = '<svg viewBox="0 0 320 215" role="img" aria-label="异形罩立体预览">'+walls+poly(pts,'#b9eee3')+'</svg>';
   }
   function toggle() {
     el.hidden = !model || !show;
-    flat.hidden = !el.hidden;
+    flat.hidden = !!model?.chair;
     document.querySelector('#switchShape').hidden=!!model?.chair;
     document.querySelector('#solidBar').hidden = !model;
     document.querySelector('#solidTools').hidden = el.hidden;
-    document.querySelector('#switchShape').textContent = show?'切换到平面编辑':'查看 3D 立体图';
+    document.querySelector('#switchShape').textContent = show?'收起 3D':'查看 3D 立体图';
     document.querySelector('#shapeHint').textContent = !model?'':show?'拖动旋转 · 滚轮缩放'+(model.H?'':' · 罩高为零，当前为平面'):'拖动编号点调整轮廓';
     if (!el.hidden) paint();
   }

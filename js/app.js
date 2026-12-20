@@ -36,13 +36,20 @@
     return {
       include: true,
       unit: { kind: 'OPP 自封袋', L: 38, W: 28, H: 10, g: 150, price: 0.35 },
-      carton: { L: 60, W: 40, H: 42, wall: 0.5, kg: 0.9, price: 6.5, maxKg: 25, mode: 'auto', perCtn: 8 },
+      carton: { innerInput:true, L: 59, W: 39, H: 41, wall: 0.5, kg: 0.9, price: 6.5, maxKg: 25, mode: 'auto', perCtn: 8 },
     };
+  }
+  function defaultSeam(type){return type==='round'?0.5:1;}
+  function switchType(product,type){
+    if(type===product.type)return;
+    product.seamByType[product.type]=product.seam;
+    product.type=type;
+    product.seam=product.seamByType[type]??defaultSeam(type);
   }
   function defaults() {
     const st = {
       v: 2, id: uid('s'), name: '户外家具防水罩 180×120×74', updated: Date.now(),
-      product: { type: 'rect', params: {}, seam: 1.5, rotate: true },
+      product: { type: 'rect', params: {}, seam: 1, ruleVersion:2, seamByType:{}, rotate: true },
       fabrics: [fabricFrom(fabricLibrary.find(f => f.name === defaultFabric.name) || defaultFabric, 'main')],
       pieces: [],
       nest: 1,
@@ -94,6 +101,21 @@
     if (!Array.isArray(st.fabrics) || !st.fabrics.length) st.fabrics = d.fabrics;
     const pk = s.packaging || {};
     st.packaging = { include: pk.include != null ? pk.include : true, unit: Object.assign({}, d.packaging.unit, pk.unit || {}), carton: Object.assign({}, d.packaging.carton, pk.carton || {}) };
+    const box=st.packaging.carton;
+    if(st.product.params.irregular.mode==='custom'){
+      try{Outline.measure(st.product.params.irregular);}
+      catch{st.product.params.irregular.curves=[];try{Outline.parse(st.product.params.irregular.coords);}catch{st.product.params.irregular.mode='tee';}}
+    }
+    if(pk.carton && !pk.carton.innerInput) {
+      for(const k of ['L','W','H']) if(pk.carton[k]!=null) box[k]=Math.max(0,r2(pos(box[k])-2*pos(box.wall)));
+      box.innerInput=true;
+    }
+    if(!s.product?.ruleVersion) {
+      Object.values(st.product.params).forEach(p=>{if(+p.hem===2)p.hem=4;});
+      if(+st.product.seam===1.5) st.product.seam=defaultSeam(st.product.type);
+      st.product.ruleVersion=2;
+      syncTemplate(st,false);
+    }
     if (!s.packaging && s.v) {
       // 旧方案：包装尺寸原来填在跨境模块里；包材费原来记在工序“包装材料”里，为免重复默认不计入
       const m = s.market || {};
@@ -126,7 +148,7 @@
       next.push({
         id: old ? old.id : uid('pc'), tpl: tplKey, tplType: type, locked: false,
         name: g.name, fabric: old && st.fabrics.some((f) => f.id === old.fabric) ? old.fabric : fabricOf(g.fabric),
-        netArea: g.netArea, l: r2(g.l), w: r2(g.w), seam: st.product.seam, qty: g.qty, rotate: st.product.rotate, shape: g.shape,
+        hemmed:!!g.hemmed, netArea: g.netArea, l: r2(g.l), w: r2(g.w), seam: st.product.seam, qty: g.qty, rotate: st.product.rotate, shape: g.shape,
       });
     });
     st.pieces = next.concat(keep.filter((p) => !p.tpl));
@@ -193,7 +215,7 @@
     S.pieces.forEach((p) => {
       const f = S.fabrics.find((x) => x.id === p.fabric);
       const s = pos(p.seam);
-      let txt = `${cm(pos(p.l) + 2 * s)} × ${cm(pos(p.w) + 2 * s)}`;
+      let txt = `${r2(pos(p.l) + 2 * s)} × ${r2(PK.cutWidth(p))}`;
       if (f) {
         const ex = PK.expandPiece(p, f, pos(f.width) - pos(f.selvedge));
         if (ex.split) txt += ` <span class="badge warn" title="超出可用门幅，自动拼接">拆 ${ex.panels} 片</span>`;
@@ -264,7 +286,8 @@
 
   function outlineSpec() {
     const p = S.product.params.irregular;
-    return SC.caption('irregular',p) + ' · 顶点(cm) ' + window.Outline.measure(p).points.map(pt=>pt.map(r2).join(',')).join(' / ');
+    return SC.caption('irregular',p) + ' · 顶点(cm) ' + window.Outline.measure(p).handles.map(pt=>pt.map(r2).join(',')).join(' / ')+
+      (p.mode==='custom'?(p.curves||[]).map((c,i)=>c?` · 边${i+1} ${c.kind==='arc'?'圆弧':'贝塞尔'} 弧高${r2(c.h)}cm${c.shift?' 偏移'+r2(c.shift)+'cm':''}`:'').join(''):'');
   }
   function renderSchematic() {
     const type = S.product.type, p = S.product.params[type];
@@ -284,6 +307,7 @@
     $$('[data-seg="packaging.carton.mode"] button').forEach((b) => b.classList.toggle('on', b.dataset.v === pk.carton.mode));
     const arr = g.auto.n ? `${g.auto.nx}×${g.auto.ny}×${g.auto.nz} 码放` : '放不下';
     $('#pkStats').innerHTML = [
+      ['物流外径',g.outer.join(' × ')+' cm',g.measured?'按实测外径':'按内径 + 两侧壁厚估算'],
       ['每箱件数', g.perCtn ? `${g.perCtn} 件` : '—', g.manual ? `自定义（按尺寸最多 ${g.auto.n} 件）` : `按尺寸自动算 · ${arr}`],
       ['单箱毛重', g.perCtn ? `${fmt(g.grossKg, 2)} kg` : '—', `单件含包装 ${Math.round(g.unitG)} g + 空箱 ${fmt(g.ctnKg, 2)} kg`],
       ['单箱体积', `${fmt(g.cbm, 3)} m³`, g.perCtn ? `装满率 ${pct(g.fillRate, 0)}` : ''],
@@ -294,12 +318,12 @@
     const warns = g.warnings.map((w) => `<div class="alert warn">${esc(w)}</div>`);
     const notes = [];
     if (g.suggest && g.perCtn > 0) {
-      const o = g.suggest.outer.map((v) => Math.ceil(v));
+      const o = g.suggest.inner.map((v) => Math.ceil(v));
       const [a, b, c] = g.outer;
       const curArea = 2 * (a * b + b * c + a * c);
       const worth = !(curArea > 0) || g.perCtn > g.auto.n || curArea > g.suggest.area * 1.05;
-      if (worth) notes.push(`<div class="alert tip"><b>外箱建议</b>装 ${g.perCtn} 件最省纸板的码放是 ${g.suggest.nx}×${g.suggest.ny}×${g.suggest.nz}，外箱外径约 <b>${o.join(' × ')} cm</b>` +
-        `（含壁厚和 1cm 松量${g.suggest.spare ? `，空 ${g.suggest.spare} 格` : ''}）。 <button class="btn ghost sm" data-act="pk-apply">用这个尺寸</button></div>`);
+      if (worth) notes.push(`<div class="alert tip"><b>外箱建议</b>装 ${g.perCtn} 件最省纸板的码放是 ${g.suggest.nx}×${g.suggest.ny}×${g.suggest.nz}，建议内径约 <b>${o.join(' × ')} cm</b>` +
+        `（含 1cm 松量${g.suggest.spare ? `，空 ${g.suggest.spare} 格` : ''}）。 <button class="btn ghost sm" data-act="pk-apply">用这个尺寸</button></div>`);
     }
     if (g.containers.length) notes.push(`<div class="alert tip"><b>整柜参考</b>${g.containers.map((c) => `${c.k} 约 ${c.ctns} 箱 / ${c.pcs} 件`).join('；')}（按经验可装体积粗估，实际以装柜为准）。</div>`);
     $('#pkNotes').innerHTML = warns.join('') + tipsBox('pkg', notes, '条装箱建议');
@@ -402,7 +426,7 @@
     return out;
   }
   function cutFabricHtml(f, i, opts) {
-    const F = f.fabric, sp = S.cut.showPrice;
+    const F = f.fabric, sp = S.cut.showPrice && !opts.hidePrice;
     if (f.failed) return `<div class="cutf"><h3>${esc(fabricLabel(F))}</h3>${f.warnings.map((w) => `<div class="alert warn">${esc(w)}</div>`).join('')}</div>`;
     const svg = opts.print ? packSvg(f.pk, { width: 640, fabric: F, codes: CUT.codes, bare: true })
       : packSvg(f.pk, { host: opts.host, fabric: F, codes: CUT.codes });
@@ -417,7 +441,7 @@
       </div>
       <div class="table-wrap"><table class="grid ct"><thead><tr><th>编号</th><th>裁片</th><th class="r">下料尺寸 cm</th><th>纹路</th><th class="r">每套</th><th class="r">每床每层</th><th class="r">需要</th><th class="r">实裁</th></tr></thead><tbody>
       ${f.rows.map((r) => `<tr><td><b class="code">${r.code}</b></td><td>${esc(r.name)}${r.split ? ` <span class="badge warn">拆 ${r.split} 片拼接</span>` : ''}${r.shape === 'circle' ? ' <span class="badge">圆片</span>' : ''}</td>
-        <td class="r mono">${cm(r.cutA)} × ${cm(r.cutB)}</td><td>${r.grain}</td><td class="r mono">${r.perSet}</td><td class="r mono">${r.perMarker}</td><td class="r mono">${r.need}</td><td class="r mono"><b>${r.cut}</b></td></tr>`).join('')}
+        <td class="r mono">${r2(r.cutA)} × ${r2(r.cutB)}</td><td>${r.grain}</td><td class="r mono">${r.perSet}</td><td class="r mono">${r.perMarker}</td><td class="r mono">${r.need}</td><td class="r mono"><b>${r.cut}</b></td></tr>`).join('')}
       </tbody><tfoot><tr><td colspan="6">合计</td><td class="r mono">${f.rows.reduce((s, r) => s + r.need, 0)}</td><td class="r mono"><b>${f.piecesTotal}</b></td></tr></tfoot></table></div>
       <h4>唛架图 <span class="muted small">一层 ${f.k} 套，唛架长 ${m2(f.pk.markerLen / 100)} 米 + 头尾余量 ${pos(S.cut.plyLoss)}cm</span></h4>
       <div class="svg-wrap">${svg}</div>
@@ -429,8 +453,7 @@
       ${f.warnings.map((w) => `<div class="alert warn">${esc(w)}</div>`).join('')}
     </div>`;
   }
-  function reqHtml() {
-    const sp = S.cut.showPrice, rows = CUT.req;
+  function reqHtml(sp = S.cut.showPrice, rows = CUT.req) {
     return `<div class="table-wrap"><table class="grid ct"><thead><tr><th>类别</th><th>名称</th><th>规格</th><th class="r">单件用量</th><th class="r">领料数量</th>${sp ? '<th class="r">单价</th><th class="r">金额</th>' : ''}<th>备注</th></tr></thead><tbody>
       ${rows.map((r) => `<tr><td>${r.kind}</td><td>${esc(r.name)}</td><td>${esc(r.spec || '')}</td><td class="r mono">${r.kind === '包材' && r.name === '外箱' ? '—' : fmt(r.per, 3).replace(/\.?0+$/, '')} ${r.kind === '包材' && r.name === '外箱' ? '' : r.unit}</td>
         <td class="r mono"><b>${r.unit === '米' ? fmt(r.qty, 1) : r.qty}</b> ${r.unit}</td>${sp ? `<td class="r mono">${cny(r.price)}</td><td class="r mono">${cny(r.amount)}</td>` : ''}<td class="muted small">${esc(r.note || (r.kind === '辅料' ? `按 ${CUT.sets} 套` : ''))}</td></tr>`).join('')}
@@ -464,15 +487,35 @@
   }
   const refreshCut = debounce(renderCut, 250);
 
-  function cutPrintHtml() {
+  const productionName=()=> !S.name||S.name==='户外家具防水罩 180×120×74'?T.TYPES[S.product.type].name:S.name;
+  function materialPrintHtml(){
+    const P=cutCompute(), type=S.product.type, params=S.product.params[type];
+    const fabrics=P.fabrics.filter(f=>!f.failed).map(f=>({
+      kind:'面料', name:f.fabric.name, spec:[f.fabric.color,'门幅 '+pos(f.fabric.width)+' cm',pos(f.fabric.gsm)+' g/㎡'].filter(Boolean).join(' · '),
+      per:f.perUnitM,qty:Math.ceil(f.totalM*10-1e-8)/10,unit:'米',note:'实裁 '+f.cutSets+' 套，含拉布余量'
+    }));
+    const problems=P.fabrics.flatMap(f=>f.warnings||[]);
+    if(!P.pkg.perCtn) problems.push('未确定装箱数量，请核实外箱用量。');
+    return `<div class="doc cutdoc"><h1>配 料 单</h1>
+      <table class="kv"><tr><th>产品</th><td>${esc(productionName())}</td><th>编号</th><td>${esc(S.meta.quoteNo||S.id)}</td></tr>
+      <tr><th>尺寸</th><td colspan="3">${esc(SC.caption(type,params,T.TYPES[type].name))}</td></tr>
+      <tr><th>生产</th><td>${P.qty} 件，备品 ${P.spare}% · 共 ${P.sets} 套</td><th>日期</th><td>${new Date().toLocaleDateString('zh-CN')}</td></tr></table>
+      <div class="schemp">${SC.render(type,params)}</div>
+      <p>每层拉布余量 ${P.plyLoss} cm。面料按分床计划，辅料含备品，包材按交付数量。</p>
+      ${problems.map(s=>'<p>'+esc(s)+'</p>').join('')}
+      ${reqHtml(false,[...fabrics,...P.req])}
+      <p class="sign">领料人 __________　发料人 __________　日期 __________</p></div>`;
+  }
+
+  function cutPrintHtml(combined=false) {
     const P = cutCompute();
     const t = T.TYPES[S.product.type];
     return `<div class="doc cutdoc"><h1>下 料 单</h1>
-      <table class="kv"><tr><th>款式</th><td>${esc(S.name || t.name)}</td><th>日期</th><td>${new Date().toLocaleDateString('zh-CN')}</td></tr>
+      <table class="kv"><tr><th>款式</th><td>${esc(productionName())}</td><th>日期</th><td>${new Date().toLocaleDateString('zh-CN')}</td></tr>
       <tr><th>尺寸</th><td>${esc(S.product.type === 'irregular' ? outlineSpec() : SC.caption(S.product.type, S.product.params[S.product.type], t.name))}</td><th>数量</th><td>${P.qty} 件（含 ${P.spare}% 备品共 ${P.sets} 套）</td></tr>
       <tr><th>裁床</th><td>${pos(S.cut.bedM)} 米，每床最多 ${P.maxPly} 层</td><th>合计</th><td>面料 ${fmt(P.totalM, 1)} 米${P.rolls ? ` / ${P.rolls} 卷` : ''}，裁片 ${P.piecesTotal} 片，${P.lays} 床</td></tr></table>
-      ${P.fabrics.map((f, i) => cutFabricHtml(f, i, { print: true })).join('')}
-      <div class="cutf"><div class="cutf-h"><h3>辅料与包材领料</h3></div>${reqHtml()}</div>
+      ${P.fabrics.map((f, i) => cutFabricHtml(f, i, { print: true, hidePrice:combined })).join('')}
+
       <p class="sign">裁床：＿＿＿＿＿　　仓库发料：＿＿＿＿＿　　质检：＿＿＿＿＿</p></div>`;
   }
 
@@ -581,7 +624,7 @@
       s += `<g><title>${esc(r.name)} ${r.panel ? '拼接 ' + r.panel + ' ' : ''}下料 ${cm(r.a)}×${cm(r.b)}cm${r.rot ? '（旋转 90°）' : ''}</title>`;
       s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill(r.id)}" stroke="#334155" stroke-width="0.8"/>`;
       if (r.shape === 'circle' && !r.panel) s += `<ellipse cx="${x + w / 2}" cy="${y + h / 2}" rx="${w / 2 - seam}" ry="${h / 2 - seam}" fill="none" stroke="#0f766e" stroke-dasharray="3 2"/>`;
-      else if (seam > 1.5 && w > 2 * seam && h > 2 * seam) s += `<rect x="${x + seam}" y="${y + seam}" width="${w - 2 * seam}" height="${h - 2 * seam}" fill="none" stroke="#64748b" stroke-width="0.6" stroke-dasharray="3 2"/>`;
+      else if (seam > 1.5 && w > 2 * seam && h > 2 * seam) s += `<rect x="${x + seam}" y="${y + seam}" width="${w - (pc?.hemmed && r.rot ? 1 : 2) * seam}" height="${h - (pc?.hemmed && !r.rot ? 1 : 2) * seam}" fill="none" stroke="#64748b" stroke-width="0.6" stroke-dasharray="3 2"/>`;
       if (w > 46 && h > 22) {
         const fs = Math.max(9, Math.min(13, Math.min(w / 9, h / 3.2)));
         const label = codes ? `${codes[r.id] || ''} ${r.name}` : r.name;
@@ -674,7 +717,7 @@
       `【面料】${S.fabrics.map((f) => `${fabricLabel(f)}（门幅 ${f.width}cm，${f.gsm}g/㎡，¥${f.price}/米）`).join('；')}`,
       `【辅料】${S.accessories.filter((a) => a.on).map((a) => a.name).join('、') || '无'}`,
       `【成本】出厂总成本 ¥${c.cost.toFixed(2)}，${S.pricing.plainRate}% 普票价 ¥${c.plain.toFixed(2)}（$${c.usd.plain.toFixed(2)}），含税含运价 ¥${c.vat.toFixed(2)}（$${c.usd.vat.toFixed(2)}），汇率 ${c.fx}`,
-      `【物流】单件净重约 ${Math.round(R.productG)}g，单品包装 ${S.packaging.unit.L}×${S.packaging.unit.W}×${S.packaging.unit.H}cm，计费重 ${A.chargeKg.toFixed(2)}kg；外箱 ${S.packaging.carton.L}×${S.packaging.carton.W}×${S.packaging.carton.H}cm 装 ${R.pkg.perCtn} 件，毛重 ${R.pkg.grossKg.toFixed(1)}kg`,
+      `【物流】单件净重约 ${Math.round(R.productG)}g，单品包装 ${S.packaging.unit.L}×${S.packaging.unit.W}×${S.packaging.unit.H}cm，计费重 ${A.chargeKg.toFixed(2)}kg；外箱外径 ${R.pkg.outer.join('×')}cm 装 ${R.pkg.perCtn} 件，毛重 ${R.pkg.grossKg.toFixed(1)}kg`,
       `【订单】产品总数量 ${R.pkg.qty} 件`,
       `【平台】${A.platformName}；计划售价 $${pos(M.price)}；竞品价格 ${M.competitors || '未填'}；头部竞品评论数 ${M.topReviews || '未填'}`,
       `【测算】单件净利 $${Number.isFinite(A.profit) ? A.profit.toFixed(2) : '—'}，保本价 $${Number.isFinite(A.breakEven) ? A.breakEven.toFixed(2) : '—'}，${M.targetMargin}% 净利目标价 $${Number.isFinite(A.targetPrice) ? A.targetPrice.toFixed(2) : '—'}`,
@@ -728,26 +771,35 @@
     const visible = t.fields.filter(f => show(f[2]));
     if (tee) {
       h += fieldsHtml(visible.slice(-2));
-      h += `<div class="f wide">切换到平面编辑后，拖动绿色编号点调整 T 型，边长单位为厘米。
+      h += `<div class="f wide">在平面图拖动绿色编号点调整 T 型，边长单位为厘米。
+        <button type="button" class="btn sm" id="teeToCurve">复制 T 型到自定义曲线</button>
         <button type="button" class="btn sm" id="undoT" disabled>撤销上一步</button></div>
         <details style="grid-column:1/-1"><summary>详细调整参数</summary>${fieldsHtml(visible.slice(0,-2))}</details>`;
     } else h += fieldsHtml(visible);
     if(type==='profile'){
       h+=`<div class="f wide"><b>由前向后设置截面 · cm</b>
-        <p class="note">按中心线左右对称，宽高随截面变化。首点位置为 0，末点为总长。应用后按各段分别拼接备料，分段越多，接缝越多。未核实的轮廓只用于估价。</p>
+        <p class="note">按中心线左右对称，宽高随截面变化。首点位置为 0，末点为总长。修改后自动更新，按各段分别拼接备料，分段越多，接缝越多。未核实的轮廓只用于估价。</p>
         <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) 50px;gap:6px" id="stations">
         <span>位置</span><span>宽度</span><span>高度</span><span></span></div>
-        <div><button class="btn sm" id="addSection">＋ 插入截面</button> <button class="btn primary sm" id="applySections">应用截面并重算</button></div>
+        <div><button class="btn sm" id="addSection">＋ 插入截面</button> <button class="btn primary sm" id="applySections">刷新截面</button></div>
         <small id="sectionStatus"></small></div>`;
     }
     if(type==='chair') h+='<p class="note wide">前高填 0 时暂按后高的 65% 估算。按直斜面打样，侧幅按矩形备料后对称修裁。请在正式报价前实测前高和靠背弧度。</p>';
     if (type === 'irregular') {
-      if (p.mode === 'custom') h += `<div class="f wide"><b>直接拖动图上的绿色编号点</b>
-        <p class="note">拖动边上的 ＋ 增加拐角。边长单位为厘米，松手后自动核价。</p>
-        <button type="button" class="btn sm" id="undoShape" disabled>撤销上一步</button></div>
-        <details style="grid-column:1/-1"><summary>高级设置 · 精确输入坐标</summary><label class="f wide"><span>沿外沿依次填写 X,Y（cm），向右、向下为正，自动闭合</span>
-        <textarea id="coords" rows="5">${esc(p.coords.split(';').map(x=>x.trim()).join('\n'))}</textarea></label>
-        <button type="button" class="btn sm primary" id="applyOutline">应用轮廓</button></details>`;
+      if(p.mode==='custom')h+=`<div class="f wide">
+        <span>顶点坐标 X, Y（cm）· 每行一点，向右、向下为正</span>
+        <textarea id="coords" rows="5">${esc(p.coords.replaceAll(';','\n'))}</textarea>
+        <div><button class="btn sm" id="undoShape" disabled>撤销上一步</button> <button class="btn sm" id="restoreCoords">恢复有效坐标</button></div>
+        <p class="note">拖绿色点改坐标，拖直线上的 ＋ 加点。手动增减坐标行会重置曲线。</p>
+        <div class="curveGrid">
+          <label>选择边<select class="sel" id="curveEdge"></select></label>
+          <label>形状<select class="sel" id="curveKind"><option value="line">直线</option><option value="arc">圆弧</option><option value="bezier">贝塞尔曲线</option></select></label>
+          <label>弧高 ± cm<input type="number" step="any" id="sag"></label>
+          <label>半径 cm<input type="number" step="any" min="0" id="radius"></label>
+          <label>控制点沿边偏移 cm<input type="number" step="any" id="shift"></label>
+        </div>
+        <small id="curveLength"></small><small id="curveError" role="alert" style="color:#b42318"></small>
+        <p class="note">拖橙色控制点调整曲线，弧高正负切换方向。圆弧最大为半圆，贝塞尔可左右偏移。</p></div>`;
       h += '<p class="note wide" id="shapeNote"></p><p class="note wide">顶面按外接矩形备料，沿轮廓修裁。侧围按相邻编号逐边生成，罩高填 0 可做平面盖布。</p>';
     }
     $('#params').innerHTML = h;
@@ -762,10 +814,10 @@
           row.forEach((n,j)=>{
             const el=document.createElement('input');el.type='number';el.step='any';el.min='0';el.value=r2(n);
             el.style.minWidth='0';el.readOnly=!j&&(i===0||i===rows.length-1);
-            el.oninput=()=>$('#sectionStatus').textContent='尚未应用，请点击重算';grid.append(el);
+            el.oninput=()=>applyRows(false);grid.append(el);
           });
           const del=document.createElement('button');del.className='btn sm';del.textContent='删除';del.disabled=!i||i===rows.length-1;
-          del.onclick=()=>{const a=read();a.splice(i,1);draw(a);$('#sectionStatus').textContent='尚未应用，请点击重算';};grid.append(del);
+          del.onclick=()=>{const a=read();a.splice(i,1);draw(a);applyRows(false);};grid.append(del);
         });
       }
 
@@ -773,14 +825,21 @@
       $('#addSection').onclick=()=>{
         const a=read();if(a.length>=40)return toast('最多 40 个截面');
         let j=1;for(let i=2;i<a.length;i++)if(a[i][0]-a[i-1][0]>a[j][0]-a[j-1][0])j=i;
-        a.splice(j,0,a[j].map((v,k)=>(v+a[j-1][k])/2));draw(a);$('#sectionStatus').textContent='已在最长区间插入，请调整后应用';
+        a.splice(j,0,a[j].map((v,k)=>(v+a[j-1][k])/2));draw(a);applyRows(false);
       };
-      $('#applySections').onclick=()=>{
+      $('#applySections').onclick=()=>applyRows(true);
+      function applyRows(redraw){
         const a=read(),max=j=>Math.max(...a.map(r=>r[j]));
         const L=a.at(-1)[0],W=max(1),H=max(2);
         const rows=a.map(([x,w,h])=>[x/L*100,w/W*100,h/H*100]);
-        if(!Sections.valid(rows)||!(L>0&&W>0&&H>0))return toast('位置须递增，宽高须大于 0');
-        Object.assign(p,{L,W,H,sections:rows});syncTemplate(S,false);renderParams();renderPieces();recompute(true);
+        if(!Sections.valid(rows)||!(L>0&&W>0&&H>0)){
+          $('#sectionStatus').textContent='位置须递增，宽高须大于 0，暂保留上次有效图形';return;
+        }
+        Object.assign(p,{L,W,H,sections:rows});syncTemplate(S,false);
+        for(const key of ['L','W','H'])$('[data-k="product.params.profile.'+key+'"]').value=p[key];
+        if(redraw)renderParams();
+        $('#sectionStatus').textContent='已同步图形与用量';
+        renderPieces();recompute(true);
       };
     }
     if (tee) {
@@ -793,28 +852,88 @@
         renderPieces();
         recompute(true);
       };
+      $('#teeToCurve').onclick=()=>{
+        if((p.curves?.some(Boolean)||p.coords!==T.DEFAULT_PARAMS.irregular.coords)&&!confirm('用当前 T 型替换已有自定义轮廓？'))return;
+        const pts=Outline.measure(p).points;
+        Object.assign(p,{mode:'custom',coords:pts.join(';'),curves:[]});
+        syncTemplate(S,false);renderParams();renderPieces();recompute(true);
+      };
       $('#undoT').onclick = () => update(steps.pop());
       window.Outline.edit($('#schemSvg'), p, values => {
         steps.push(Object.fromEntries(Object.keys(values).map(key => [key,p[key]])));
         update(values);
-      }, toast);
+      }, toast,values=>{
+        const state={...p,...values};
+        $$('#params [data-k]').forEach(el=>el.value=state[el.dataset.k.split('.').at(-1)]);
+        window.CoverView(state);
+      });
       return;
     }
-    if (!$('#applyOutline')) return;
-    const history = [];
-    function changeOutline(text, undo = false) {
-      try { window.Outline.parse(text); } catch (error) { toast(error.message); return; }
-      if (!undo) history.push(p.coords);
-      p.coords = text;
-      $('#coords').value = text.replaceAll(';', '\n');
-      $('#undoShape').disabled = !history.length;
-      syncTemplate(S, false);
-      renderPieces();
-      recompute(true);
+    if(!$('#coords'))return;
+    const history=[], coords=$('#coords'), picker=$('#curveEdge'), kind=$('#curveKind');
+    const sag=$('#sag'), radius=$('#radius'), shift=$('#shift'), error=$('#curveError');
+    const format=pts=>pts.map(pt=>pt.join(', ')).join('\n');
+    function controls(state){
+      const m=Outline.measure(state),n=m.edges.length;
+      if(picker.options.length!==n)picker.innerHTML=m.edges.map((_,i)=>`<option value="${i}">边 ${i+1} → ${(i+1)%n+1}</option>`).join('');
+      const i=+picker.value,curve=state.curves?.[i],seg=m.segments[i];
+      kind.value=curve?.kind||'line';
+      sag.parentElement.hidden=kind.value==='line';
+      radius.parentElement.hidden=kind.value!=='arc';
+      shift.parentElement.hidden=kind.value!=='bezier';
+      for(const [el,v] of [[sag,curve?.h],[radius,seg.radius],[shift,curve?.shift]]){
+        if(el!==document.activeElement)el.value=v==null?'':r2(v);
+      }
+      $('#curveLength').textContent='边长 '+r2(seg.length)+' cm · 顶面积 '+r2(m.area)+' cm²';
     }
-    $('#applyOutline').onclick = () => changeOutline($('#coords').value);
-    $('#undoShape').onclick = () => changeOutline(history.pop(), true);
-    window.Outline.edit($('#schemSvg'), p, changeOutline, toast);
+    function live(changes){
+      const state={...p,...changes};
+      coords.value=format(Outline.parse(state.coords));
+      controls(state);
+      window.CoverView(state);
+    }
+    function changeOutline(changes,undo=false){
+      try{
+        const next={...p,...changes};
+        const m=Outline.measure(next);
+        if(!undo)history.push({coords:p.coords,curves:clone(p.curves||[])});
+        Object.assign(p,changes);
+        if(document.activeElement!==coords || undo)coords.value=format(m.handles);
+        error.textContent='';
+        $('#undoShape').disabled=!history.length;
+        controls(p);syncTemplate(S,false);renderPieces();recompute(true);
+      }catch(e){error.textContent=e.message;}
+    }
+    coords.oninput=()=>{
+      try{
+        const pts=Outline.parse(coords.value);
+        const curves=pts.length===Outline.parse(p.coords).length?p.curves:[];
+        changeOutline({coords:pts.join(';'),curves});
+      }catch(e){error.textContent=e.message+'，暂保留上次有效图形';}
+    };
+    picker.onchange=()=>controls(p);
+    function changeCurve(event){
+      const i=+picker.value,curves=clone(p.curves||[]),pts=Outline.parse(p.coords);
+      const a=pts[i],b=pts[(i+1)%pts.length],d=Math.hypot(a[0]-b[0],a[1]-b[1]);
+      let h=event.target===kind?(curves[i]?.h||-r2(d/8)):+sag.value;
+      if(event.target===radius){
+        const r=+radius.value;
+        if(r<d/2){error.textContent='半径至少为弦长的一半';return;}
+        h=(h<0?-1:1)*(d*d/4)/(r+Math.sqrt(r*r-d*d/4));
+      }
+      curves[i]=kind.value==='line'?null:{kind:kind.value,h,shift:kind.value==='bezier'?+shift.value:0};
+      changeOutline({curves});
+    }
+    kind.onchange=changeCurve;
+    for(const el of [sag,radius,shift]){
+      el.oninput=e=>{if(el.value!=='')changeCurve(e);};
+      el.onblur=()=>controls(p);
+    }
+    $('#undoShape').onclick=()=>changeOutline(history.pop(),true);
+    $('#restoreCoords').onclick=()=>{live(p);error.textContent='';};
+    Outline.edit($('#schemSvg'),p,changeOutline,toast,live);
+    controls(p);
+
   }
 
   function fabricLabel(f) {
@@ -1090,7 +1209,7 @@
       const next=d.modeKey || (d.type==='irregular'?'profile':d.type);
       if(!d.modeKey && family(S.product.type)===d.type)return;
       if(S.product.type===next)return;
-      S.product.type = next; syncTemplate(S, true); renderTypes(); renderParams(); renderFabrics(); renderPieces(); renderAccs(); recompute(true); return; }
+      switchType(S.product,next); $('[data-k="product.seam"]').value=S.product.seam; syncTemplate(S, true); renderTypes(); renderParams(); renderFabrics(); renderPieces(); renderAccs(); recompute(true); return; }
     if (b.parentElement && b.parentElement.dataset.seg) {
       setPath(S, b.parentElement.dataset.seg, d.v);
       $$('button', b.parentElement).forEach((x) => x.classList.toggle('on', x === b));
@@ -1202,9 +1321,9 @@
       case 'pk-apply': {
         const sg = R.pkg.suggest;
         if (!sg) break;
-        const o = sg.outer.map((v) => Math.ceil(v));
-        Object.assign(S.packaging.carton, { L: o[0], W: o[1], H: o[2] });
-        bindStatic(); recompute(true); toast(`外箱改为 ${o.join(' × ')} cm`); break;
+        const o = sg.inner.map((v) => Math.ceil(v));
+        Object.assign(S.packaging.carton, { outerL:'',outerW:'',outerH:'', L: o[0], W: o[1], H: o[2] });
+        bindStatic(); recompute(true); toast(`外箱内径改为 ${o.join(' × ')} cm`); break;
       }
       case 'reset-platform': delete S.market.params[S.market.platform]; renderPlatform(); recompute(true); break;
       case 'fx': fetchFx(); break;
@@ -1233,6 +1352,8 @@
         bindStatic(); $('#dlgQuote').showModal(); break;
       case 'do-print-quote': setTimeout(() => printDoc('quote'), 50); break;
       case 'print-cost': $$('.menu-list').forEach((m) => (m.hidden = true)); printDoc('cost'); break;
+      case 'print-material':
+      case 'print-both': $$('.menu-list').forEach(m=>m.hidden=true); printDoc(d.act.slice(6)); break;
       case 'print-cut': $$('.menu-list').forEach((m) => (m.hidden = true)); printDoc('cut'); break;
       case 'cut-xlsx':
         U.download(`${S.name || '方案'}-下料表-${new Date().toISOString().slice(0, 10)}.xlsx`, XLSX.build([cutXlsx()]));
@@ -1247,7 +1368,7 @@
     if (!h) return;
     S.pieces.forEach((p) => {
       if (p.fabric !== fid || pos(p.seam) !== h.seam) return;
-      if (pos(p.w) === h.net) { p.w = r2(h.net - h.reduce); p.locked = !!p.tpl; }
+      if (!p.hemmed && pos(p.w) === h.net) { p.w = r2(h.net - h.reduce); p.locked = !!p.tpl; }
       else if (p.rotate && pos(p.l) === h.net) { p.l = r2(h.net - h.reduce); p.locked = !!p.tpl; }
     });
     renderPieces(); recompute(true);
@@ -1371,7 +1492,7 @@
       ...S.processes.filter((x) => x.on).map((x) => [x.name, x.cat, PR.PROC_MODES[x.mode].label, M(x.rate), x.mode === 'amort' ? pos(P.orderQty) : x.qty, M(R.procRows[S.processes.indexOf(x)].sub)]),
       [], [H('包装与装箱'), H('尺寸 cm'), H('重量'), H('单价 元'), H('件/箱'), H('单件 元')],
       [S.packaging.unit.kind || '单品包装', `${pos(S.packaging.unit.L)}×${pos(S.packaging.unit.W)}×${pos(S.packaging.unit.H)}`, `${pos(S.packaging.unit.g)} g`, M(pos(S.packaging.unit.price)), 1, M(pos(S.packaging.unit.price))],
-      ['外箱', `${pos(S.packaging.carton.L)}×${pos(S.packaging.carton.W)}×${pos(S.packaging.carton.H)}`, `毛重 ${r2(R.pkg.grossKg)} kg`, M(pos(S.packaging.carton.price)), R.pkg.perCtn, M(R.pkg.perCtn ? pos(S.packaging.carton.price) / R.pkg.perCtn : 0)],
+      ['外箱', `外径 ${R.pkg.outer.join('×')}`, `毛重 ${r2(R.pkg.grossKg)} kg`, M(pos(S.packaging.carton.price)), R.pkg.perCtn, M(R.pkg.perCtn ? pos(S.packaging.carton.price) / R.pkg.perCtn : 0)],
       [`产品总数量 ${R.pkg.qty} 件`, `共 ${R.pkg.cartons} 箱`, `总毛重 ${r2(R.pkg.totalKg)} kg`, `总体积 ${Math.round(R.pkg.totalCbm * 1000) / 1000} m³`, '', S.packaging.include ? M(c.packCost) : '未计入'],
       [], [H('核价'), '', '', '', '', H('金额 元')],
       ['面料合计', '', '', '', '', M(c.fabricCost)], ['辅料合计', '', '', '', '', M(c.accCost)], ['加工人工合计', '', '', '', '', M(c.procCost)], ['包装', '', '', '', '', M(c.packCost)],
@@ -1387,7 +1508,7 @@
     ];
     const pieces = [
       [H('裁片'), H('面料'), H('经向净长'), H('纬向净宽'), H('缝份'), H('数量'), H('下料长'), H('下料宽'), H('来源')],
-      ...S.pieces.map((x) => [x.name, fabricLabel(getFab(x.fabric)), x.l, x.w, x.seam, x.qty, r2(pos(x.l) + 2 * pos(x.seam)), r2(pos(x.w) + 2 * pos(x.seam)), x.tpl ? (x.locked ? '模板·已手改' : '模板') : '自定义']),
+      ...S.pieces.map((x) => [x.name, fabricLabel(getFab(x.fabric)), x.l, x.w, x.seam, x.qty, r2(pos(x.l) + 2 * pos(x.seam)), r2(PK.cutWidth(x)), x.tpl ? (x.locked ? '模板·已手改' : '模板') : '自定义']),
     ];
     const quote = quoteRows().map((r) => r.map((v, i) => (i === 0 && r.length > 1 && typeof v === 'string' ? H(v) : v)));
     const mk = [
@@ -1419,7 +1540,7 @@
       ['主要辅料', S.accessories.filter((a) => a.on).map((a) => a.name).join('、') || '—'],
       ['数量', `${R.pkg.qty} 件`],
       ['包装', `${S.packaging.unit.kind || ''} ${pos(S.packaging.unit.L)}×${pos(S.packaging.unit.W)}×${pos(S.packaging.unit.H)}cm`.trim()],
-      ['装箱', R.pkg.perCtn ? `每箱 ${R.pkg.perCtn} 件，外箱 ${pos(S.packaging.carton.L)}×${pos(S.packaging.carton.W)}×${pos(S.packaging.carton.H)}cm，毛重约 ${R.pkg.grossKg.toFixed(1)}kg，共 ${R.pkg.cartons} 箱` : '—'], [],
+      ['装箱', R.pkg.perCtn ? `每箱 ${R.pkg.perCtn} 件，外箱外径 ${R.pkg.outer.join('×')}cm，毛重约 ${R.pkg.grossKg.toFixed(1)}kg，共 ${R.pkg.cartons} 箱` : '—'], [],
       [`单价（含 ${P.plainRate}% 普票）`, `¥${c.plain.toFixed(2)}` + (m.showUsd ? `　≈ US$${c.usd.plain.toFixed(2)}` : '')],
       [`单价（含 ${P.vatRate}% 专票及运费）`, `¥${c.vat.toFixed(2)}` + (m.showUsd ? `　≈ US$${c.usd.vat.toFixed(2)}` : '')],
       [`合计（含 ${P.plainRate}% 普票）`, `¥${R.order.plain.toFixed(2)}` + (m.showUsd ? `　≈ US$${(R.order.plain / c.fx).toFixed(2)}` : '')],
@@ -1433,9 +1554,12 @@
 
   /* ---------------- 打印 ---------------- */
   function printDoc(kind) {
+    recompute(true);
     const c = R.cost, P = S.pricing;
     let h = '';
-    if (kind === 'cut') h = cutPrintHtml();
+    if(kind==='material') h=materialPrintHtml();
+    else if(kind==='both') h=cutPrintHtml(true)+'<div style="break-before:page">'+materialPrintHtml()+'</div>';
+    else if (kind === 'cut') h = cutPrintHtml();
     else if (kind === 'quote') {
       const rows = quoteRows();
       h = `<div class="doc"><h1>${esc(rows[0][0])}</h1><div class="schemp">${$('#schemSvg').innerHTML}<div>${esc(SC.caption(S.product.type, S.product.params[S.product.type], T.TYPES[S.product.type].name))}</div></div><table>${rows.slice(1).map((r) => r.length ? `<tr><th>${esc(r[0])}</th><td>${esc(r[1] || '')}</td></tr>` : '<tr class="gap"><td colspan="2"></td></tr>').join('')}</table>
@@ -1447,14 +1571,14 @@
         <h2>面料</h2><table><tr><th>面料</th><th>门幅</th><th>单价</th><th>单件用布</th><th>利用率</th><th>成本</th></tr>
         ${R.fabrics.filter((f) => f.pieces).map((f) => `<tr><td>${esc(f.name)}</td><td>${getFab(f.id).width}cm</td><td>${cny(f.price)}</td><td>${fmt(f.pack.perUnitM, 3)} 米</td><td>${pct(f.pack.utilization)}</td><td>${cny(f.cost)}</td></tr>`).join('')}</table>
         <h2>裁片</h2><table><tr><th>裁片</th><th>面料</th><th>净尺寸</th><th>缝份</th><th>数量</th><th>下料尺寸</th></tr>
-        ${S.pieces.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(fabricLabel(getFab(x.fabric)))}</td><td>${x.l}×${x.w}</td><td>${x.seam}</td><td>${x.qty}</td><td>${cm(pos(x.l) + 2 * pos(x.seam))}×${cm(pos(x.w) + 2 * pos(x.seam))}</td></tr>`).join('')}</table>
+        ${S.pieces.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(fabricLabel(getFab(x.fabric)))}</td><td>${x.l}×${x.w}</td><td>${x.seam}</td><td>${x.qty}</td><td>${r2(pos(x.l) + 2 * pos(x.seam))}×${r2(PK.cutWidth(x))}</td></tr>`).join('')}</table>
         <div class="svgp">${$('#packSvg').innerHTML}</div>
         <h2>辅料</h2><table><tr><th>辅料</th><th>规格</th><th>单价</th><th>用量</th><th>小计</th></tr>
         ${S.accessories.filter((a) => a.on).map((a) => { const r = R.accRows[S.accessories.indexOf(a)]; return `<tr><td>${esc(a.name)}</td><td>${esc(a.spec)}</td><td>${cny(a.price)}/${a.unit}</td><td>${r.usage}</td><td>${cny(r.sub)}</td></tr>`; }).join('')}</table>
         <h2>工序</h2><table><tr><th>工序</th><th>计价</th><th>费率</th><th>单件</th></tr>
         ${S.processes.filter((x) => x.on).map((x) => `<tr><td>${esc(x.name)}</td><td>${PR.PROC_MODES[x.mode].label}</td><td>${x.rate}</td><td>${cny(R.procRows[S.processes.indexOf(x)].sub)}</td></tr>`).join('')}</table>
         <h2>包装与装箱</h2><table><tr><th>单品包装</th><td>${esc(S.packaging.unit.kind || '')} ${pos(S.packaging.unit.L)}×${pos(S.packaging.unit.W)}×${pos(S.packaging.unit.H)}cm · ${pos(S.packaging.unit.g)}g · ${cny(pos(S.packaging.unit.price))}/个</td></tr>
-        <tr><th>外箱</th><td>${pos(S.packaging.carton.L)}×${pos(S.packaging.carton.W)}×${pos(S.packaging.carton.H)}cm · 每箱 ${R.pkg.perCtn} 件 · 毛重 ${fmt(R.pkg.grossKg, 2)}kg · ${cny(pos(S.packaging.carton.price))}/个</td></tr>
+        <tr><th>外箱</th><td>外径 ${R.pkg.outer.join('×')}cm · 每箱 ${R.pkg.perCtn} 件 · 毛重 ${fmt(R.pkg.grossKg, 2)}kg · ${cny(pos(S.packaging.carton.price))}/个</td></tr>
         <tr><th>合计</th><td>${R.pkg.cartons} 箱 · ${fmt(R.pkg.totalKg, 1)}kg · ${fmt(R.pkg.totalCbm, 2)}m³ · 单件包装费 ${cny(R.pkg.perUnitCost)}${S.packaging.include ? '' : '（未计入核价）'}</td></tr></table>
         <h2>核价</h2><table>
         ${[['面料', c.fabricCost], ['辅料', c.accCost], ['加工人工', c.procCost], ['包装', c.packCost], ['基础成本', c.base], [`损耗 ${P.wasteRate}%`, c.waste], ['出厂总成本', c.cost], ['利润', c.profit], ['未税利润价', c.untaxed], [`${P.plainRate}% 普票价（${c.formula.plain}）`, c.plain], [`${P.vatRate}% 含税 + 运费价（${c.formula.vat}）`, c.vat]]
@@ -1512,7 +1636,7 @@
     if(type==='irregular') Object.assign(p,{mode:'tee',depth:pos(it.depth),stem:pos(it.stem),left:pos(it.left)});
     st.product.params[type] = p;
     const changed = type !== st.product.type;
-    st.product.type = type;
+    switchType(st.product,type);
     st.pieces = []; // 当前方案的自定义裁片不带入
     syncTemplate(st, changed);
     if (it.qty > 0) st.pricing.orderQty = it.qty;
