@@ -21,14 +21,22 @@ window.CoverView = (() => {
   let prevMode,type,params,apply,items=[],page=0;
   const editor=document.querySelector('#dimensionEditor'),input=editor.querySelector('input');
   const pages=document.querySelector('#dimensionPages');
+  const dimensionButton=document.querySelector('#toggleDimensions');
+  let measurements=true;
+  dimensionButton.onclick=()=>{
+    measurements=!measurements;
+    editor.hidden=true;
+    toggle();
+  };
   function annotate(project,rows){
+    const svg=el.querySelector('svg');
+    svg.setAttribute('viewBox','-16 -36 352 287');
+    if(!measurements)return;
     items=CoverDimensions(type,params,model,project,rows,angle);
     const count=Math.ceil(items.length/10);
     page=Math.max(0,Math.min(page,count-1));
     pages.hidden=count<=1;
     pages.querySelector('span').textContent=(page+1)+' / '+count;
-    const svg=el.querySelector('svg');
-    svg.setAttribute('viewBox','-16 -36 352 287');
     svg.setAttribute('role','group');
     const boxes=[],visible=items.slice(page*10,page*10+10);
     let lines='',labels='';
@@ -113,7 +121,7 @@ window.CoverView = (() => {
       u-=x+width/2;v-=y+height/2;
       return [160+(u*c-v*s)*k,106+((u*s+v*c)*t-h/2+down*Math.cos(tilt))*k];
     };
-    if(type==='round'){
+    if(measurements && type==='round'){
       const ends=[-1,1].map(sign=>project([sign*c*width/2,-sign*s*width/2]));
       el.querySelector('svg').insertAdjacentHTML('beforeend',`<polyline points="${ends.join(' ')}" stroke="#086e66" stroke-dasharray="4 3"/>`);
     }
@@ -121,12 +129,14 @@ window.CoverView = (() => {
   }
   function toggle() {
     el.hidden = !model || !show;
+    dimensionButton.textContent=measurements?'隐藏尺寸':'显示尺寸';
+    el.closest('.schem').classList.toggle('noMeasurements',!!model&&!measurements);
     flat.hidden = !!model && type!=='irregular';pages.hidden=true;
     document.querySelector('#switchShape').hidden=type!=='irregular';
     document.querySelector('#solidBar').hidden = !model;
     document.querySelector('#solidTools').hidden = el.hidden;
     document.querySelector('#switchShape').textContent = show?'收起 3D':'查看 3D 立体图';
-    document.querySelector('#shapeHint').textContent = !model?'':show?'点击尺寸修改（cm） · 拖动旋转'+(model.H?'':' · 罩高为零，当前为平面'):'拖动编号点调整轮廓';
+    document.querySelector('#shapeHint').textContent = !model?'':show?(measurements?'点击尺寸修改（cm） · 拖动旋转':'拖动旋转 · 滚轮缩放')+(model.H?'':' · 罩高为零，当前为平面'):'拖动绿色点调整轮廓';
     if (!el.hidden) paint();
   }
   document.querySelector('#switchShape').onclick=()=>{show=!show;toggle();};

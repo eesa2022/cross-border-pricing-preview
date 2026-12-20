@@ -552,3 +552,8 @@ dialog::backdrop { background: rgba(15, 23, 42, .45); }
 .structureTabs button {flex:1 0 auto;padding:7px 9px}
 @media(max-width:1120px){.structureTabs {display:grid;grid-template-columns:1fr 1fr}}
 @media(min-width:1250px){.m1-grid:has(#solid:not([hidden])) {grid-template-columns:minmax(0,1fr) min(39%,430px)}}
+
+#solidBar {display:flex;align-items:center;justify-content:center;gap:4px;flex-wrap:wrap}
+#solidBar .btn {padding-inline:8px}
+#solidTools {display:inline-flex;gap:4px}
+.schem.noMeasurements #schemSvg text {visibility:hidden}
