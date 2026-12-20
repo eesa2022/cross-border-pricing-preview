@@ -535,3 +535,20 @@ dialog::backdrop { background: rgba(15, 23, 42, .45); }
 #coords {padding:9px 12px;border-radius:8px;border:1px solid var(--line);resize:vertical;font:14px/1.5 ui-monospace,monospace}
 #solid:not([hidden]) ~ #schemSvg:not([hidden]) {border-top:1px solid var(--line);margin-top:8px}
 @media print {.cutdoc tr,.cutdoc .sign{break-inside:avoid}.cutdoc td{overflow-wrap:anywhere}}
+
+.dimensionStage {position:relative}
+#solid .dimTag {cursor:pointer;outline:none;user-select:none}
+.dimTag rect {fill:#fff;stroke:#7cbdb3;stroke-width:1.1}
+.dimTag text {font-size:12.5px;font-weight:650;fill:#075d56;font-variant-numeric:tabular-nums}
+.dimTag:is(:hover,:focus) rect {fill:#0f766e;stroke:#075d56}
+.dimTag:is(:hover,:focus) text {fill:white}
+#dimensionEditor {position:absolute;z-index:2;top:50%;left:50%;transform:translate(-50%,-50%);display:grid;gap:8px;width:min(240px,96%);padding:14px;background:white;border:1px solid #94c9c2;border-radius:12px;box-shadow:0 6px 26px #102d3540;text-align:left}
+#dimensionEditor small {font-size:12px;color:var(--ink2)}
+#dimensionEditor output {font-size:12px;color:#b42318}
+#dimensionEditor :is(small,output):empty {display:none}
+#dimensionEditor input {width:100%;min-width:0;font-size:16px}
+#dimensionEditor div {text-align:right}
+.structureTabs {display:flex;flex-wrap:wrap}
+.structureTabs button {flex:1 0 auto;padding:7px 9px}
+@media(max-width:1120px){.structureTabs {display:grid;grid-template-columns:1fr 1fr}}
+@media(min-width:1250px){.m1-grid:has(#solid:not([hidden])) {grid-template-columns:minmax(0,1fr) min(39%,430px)}}

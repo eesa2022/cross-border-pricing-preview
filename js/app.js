@@ -296,7 +296,10 @@
       $('#shapeNote').textContent = p.mode === 'tee' ? `实际横梁进深 ${+m.depth.toFixed(2)} cm，竖身宽 ${+m.stem.toFixed(2)} cm，左伸 ${+m.left.toFixed(2)} cm，右伸 ${+(m.width-m.left-m.stem).toFixed(2)} cm（超出范围自动限位）` : '当前轮廓 · ' + m.edges.length + ' 条边';
     }
     $('#schemSvg').innerHTML = SC.render(type, p);
-    window.CoverView(type === 'irregular' ? p : null,type==='chair'?p:null);
+    window.CoverView(type,p,next=>{
+      Object.assign(p,next);
+      syncTemplate(S,false);renderParams();renderPieces();recompute(true);
+    });
     out('schemCap', esc(SC.caption(type, p, T.TYPES[type].name)));
   }
 
@@ -738,8 +741,8 @@
   const inp = (k, v, type = 'number', extra = '') =>
     `<input data-k="${k}" type="${type}" value="${esc(v)}" ${type === 'number' ? 'step="any" min="0"' : ''} ${extra}>`;
 
-  const family = k=>['profile','chair'].includes(k)?'irregular':k;
-  const modes={profile:'分段轮廓',chair:'斜背椅罩',irregular:'平面轮廓'};
+  const family = k=>['profile','chair','custom'].includes(k)?'irregular':k;
+  const modes={profile:'分段轮廓',chair:'斜背椅罩',irregular:'T 型',custom:'自定义轮廓'};
   const categories=Object.entries(T.TYPES).filter(([k])=>k===family(k));
   function renderTypes() {
     $('#types').innerHTML = categories.map(([k, t]) =>
@@ -757,10 +760,10 @@
     };
     let h = '';
     if(family(type)==='irregular'){
-      h+='<div class="f wide"><span>异形罩结构</span><span class="seg">'+Object.entries(modes).map(([key,name])=>
-        `<button data-mode-key="${key}" class="${key===type?'on':''}">${name}</button>`).join('')+'</span></div>';
+      h+='<div class="f wide"><span>异形罩结构</span><span class="seg structureTabs">'+Object.entries(modes).map(([key,name])=>
+        `<button data-mode-key="${key}" class="${key===(type==='irregular'&&p.mode==='custom'?'custom':type)?'on':''}">${name}</button>`).join('')+'</span></div>';
     }
-    (t.switches || []).forEach(([k, label, opts]) => {
+    (type==='irregular'?[]:t.switches || []).forEach(([k, label, opts]) => {
       h += `<div class="f"><span>${label}</span><span class="seg" data-seg="product.params.${type}.${k}">${opts.map(([v, l]) => `<button data-v="${v}" class="${p[k] === v ? 'on' : ''}">${l}</button>`).join('')}</span></div>`;
     });
     if (t.toggles) h += `<div class="f wide"><span>结构开关</span><div class="toggles">${t.toggles.map(([k, l]) =>
@@ -1206,9 +1209,13 @@
     }
     const d = b.dataset;
     if (d.type || d.modeKey) {
-      const next=d.modeKey || (d.type==='irregular'?'profile':d.type);
+      const next=d.modeKey==='custom'?'irregular':d.modeKey || (d.type==='irregular'?'profile':d.type);
       if(!d.modeKey && family(S.product.type)===d.type)return;
-      if(S.product.type===next)return;
+      if(next==='irregular'){
+        const mode=d.modeKey==='custom'?'custom':'tee';
+        if(S.product.type===next && S.product.params.irregular.mode===mode)return;
+        S.product.params.irregular.mode=mode;
+      }else if(S.product.type===next)return;
       switchType(S.product,next); $('[data-k="product.seam"]').value=S.product.seam; syncTemplate(S, true); renderTypes(); renderParams(); renderFabrics(); renderPieces(); renderAccs(); recompute(true); return; }
     if (b.parentElement && b.parentElement.dataset.seg) {
       setPath(S, b.parentElement.dataset.seg, d.v);
@@ -1626,14 +1633,15 @@
     st.id = uid('s');
     st.name = `${it.name} ${dimText(it)}`;
     st.updated = Date.now();
-    const type = T.TYPES[it.type] ? it.type : 'rect';
+    const type = it.type==='custom'?'irregular':T.TYPES[it.type] ? it.type : 'rect';
     const p = Object.assign({}, st.product.params[type]);
     if (type === 'round') { p.D = pos(it.D); p.H = pos(it.H); }
     else if (type === 'square') { p.L = pos(it.L); if (pos(it.H) > 0) { p.H = pos(it.H); p.mode = '3d'; } else p.mode = 'flat'; }
     else { p.L = pos(it.L); p.W = pos(it.W); p.H = pos(it.H); }
     if(type==='profile') p.sections=Sections.valid(it.sections)?clone(it.sections):[[0,100,100],[100,100,100]];
     if(type==='chair') p.F=pos(it.F);
-    if(type==='irregular') Object.assign(p,{mode:'tee',depth:pos(it.depth),stem:pos(it.stem),left:pos(it.left)});
+    if(it.type==='custom')Object.assign(p,{mode:'custom',coords:[[0,0],[p.L,0],[p.L,p.W],[0,p.W]].join(';'),curves:[]});
+    else if(type==='irregular') Object.assign(p,{mode:'tee',depth:pos(it.depth),stem:pos(it.stem),left:pos(it.left)});
     st.product.params[type] = p;
     const changed = type !== st.product.type;
     switchType(st.product,type);
@@ -1700,6 +1708,7 @@
   }
   function shapePreview(it){
     if(it.type==='profile') return '<div style="width:122px">'+Sections.svg(it)+'</div><small>'+(Sections.valid(it.sections)?'分段估算 · 请逐段核实':'暂按外接尺寸估算 · 请编辑截面')+'</small>';
+    if(it.type==='custom')return '<small>按外接矩形初估，载入后请编辑坐标与曲线。</small>';
     if(it.type==='irregular') return '<small>按 T 型核价，请补全横梁和竖身尺寸，左伸留空按 0。</small>';
     if(it.type!=='chair') return '';
     return '<div style="width:122px">'+window.chairSVG(it)+'</div><small>'+(!pos(it.F)?'前高暂估 '+T.front(it)+' cm（后高 × 65%）':'前高已填写')+'</small>';
@@ -1788,7 +1797,7 @@
       [H('#'), H('品名'), H('款式'), H('成品尺寸 cm'), H('数量'), H('单件用布 m'), H('出厂成本'), H(`${P.plainRate}% 普票单价`), H(`${P.vatRate}% 含税含运单价`), H('普票单价 USD'), H('普票总额'), H('含税含运总额'), H('每箱件数'), H('箱数'), H('来源'), H('备注')]];
     B.forEach((it, i) => {
       const rc = rowCalc(it);
-      const base = [i + 1, it.name, (T.TYPES[it.type] || {}).name || it.type, dimText(it)];
+      const base = [i + 1, it.name, modes[it.type] || (T.TYPES[it.type] || {}).name || it.type, dimText(it)];
       if (!rc) { rows.push(base.concat(['', '', '', '', '', '', '', '', '', '', it.src, (it.review?'成品尺寸待核实':'缺尺寸')+'，未核价 '+(it.note||'')])); return; }
       const c = rc.r.cost, q = rc.r.pkg.qty;
       rows.push(base.concat([q, { v: Math.round(rc.r.fabrics.reduce((s, f) => s + f.pack.perUnitM, 0) * 1000) / 1000 }, M(c.cost), MB(c.plain), MB(c.vat), M(c.usd.plain), M(c.plain * q), M(c.vat * q), rc.r.pkg.perCtn, rc.r.pkg.cartons, it.src, it.note || '']));

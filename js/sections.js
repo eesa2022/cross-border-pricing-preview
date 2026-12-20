@@ -26,7 +26,7 @@ window.Sections = (() => {
     });
     return edge;
   }
-  function svg(p,a=.8,t=.38,z=1){
+  function svg(p,a=.8,t=.38,z=1,projected){
     if(!(p.L>0&&p.W>0&&p.H>0))return '';
     const c=Math.cos(a),s=Math.sin(a),st=Math.sin(t),ct=Math.cos(t);
     const rows=stations(p).map(([x,w,h])=>[[-w/2,0],[w/2,0],[w/2,h],[-w/2,h]].map(([u,v])=>{
@@ -36,6 +36,7 @@ window.Sections = (() => {
     const bounds=j=>{const v=rows.flat().map(q=>q[j]);return [Math.min(...v),Math.max(...v)]};
     const [l,r]=bounds(0),[u,b]=bounds(1),k=z*Math.min(276/(r-l),180/(b-u));
     const poly=(pts,fill)=>'<polygon points="'+pts.map(([x,y])=>[160+(x-(l+r)/2)*k,107+(y-(u+b)/2)*k].join(',')).join(' ')+'" fill="'+fill+'" stroke="#135f59" stroke-linejoin="round"/>';
+    projected?.(rows.map(row=>row.map(([x,y])=>[160+(x-(l+r)/2)*k,107+(y-(u+b)/2)*k])));
     if(c>0)rows.reverse();
     let html=poly(rows[0],'#70bdb3');
     for(let i=1;i<rows.length;i++){

@@ -18,8 +18,70 @@ window.chairSVG = (p,a=.72,t=.36,z=1) => {
 window.CoverView = (() => {
   const el = document.querySelector('#solid'), flat = document.querySelector('#schemSvg');
   let angle = .58, tilt = .62, zoom = 1, drag, model, show = true;
+  let prevMode,type,params,apply,items=[],page=0;
+  const editor=document.querySelector('#dimensionEditor'),input=editor.querySelector('input');
+  const pages=document.querySelector('#dimensionPages');
+  function annotate(project,rows){
+    items=CoverDimensions(type,params,model,project,rows,angle);
+    const count=Math.ceil(items.length/10);
+    page=Math.max(0,Math.min(page,count-1));
+    pages.hidden=count<=1;
+    pages.querySelector('span').textContent=(page+1)+' / '+count;
+    const svg=el.querySelector('svg');
+    svg.setAttribute('viewBox','-16 -36 352 287');
+    svg.setAttribute('role','group');
+    const boxes=[],visible=items.slice(page*10,page*10+10);
+    let lines='',labels='';
+    visible.forEach(({at:[x,y],label,value},i)=>{
+      const text=label+' '+U.r2(value),w=14+Array.from(text).reduce((s,c)=>s+(c.charCodeAt(0)>255?13:7.5),0);
+      let best;
+      for(let a=-30;a<=242;a+=4)for(let b=-12;b<=332-w;b+=5){
+        if(boxes.some(q=>a<q.a+28&&a>q.a-28&&b<q.b+q.w+3&&b+w+3>q.b))continue;
+        const u=b+w/2,v=a+12,dx=u-x,dy=v-y;
+        const penalty=dx*(x-160)+dy*(y-108)<0?850:0;
+        if(visible.some(({at})=>Math.abs(at[0]-u)<w/2+3&&Math.abs(at[1]-v)<15))continue;
+        const score=dx*dx+dy*dy+penalty+(Math.abs(dx)<w/2+4&&Math.abs(dy)<17?1100:0);
+        if(!best||score<best.score)best={a,b,w,u,v,score};
+      }
+      if(!best)return;
+      boxes.push(best);
+      const {u,v}=best,id=page*10+i;
+      lines+=`<path d="M${x},${y} L${u},${v}" stroke="#126d68" fill="none"/><circle cx="${x}" cy="${y}" r="2.5" fill="#115e59" stroke="white"/>`;
+      labels+=`<g class="dimTag" data-dim="${id}" transform="translate(${u} ${v})" role="button" tabindex="0" aria-label="编辑${text}厘米"><rect x="${-w/2}" y="-12" rx="6" width="${w}" height="24"/><text y="4.4" text-anchor="middle">${text}</text></g>`;
+    });
+    svg.insertAdjacentHTML('beforeend',lines+labels);
+  }
+  pages.onclick=e=>{if(e.target.dataset.dir){page=(page+Number(e.target.dataset.dir)+Math.ceil(items.length/10))%Math.ceil(items.length/10);paint();}};
+  function openDim(target){
+    const item=items[+target.dataset.dim];
+    editor.querySelector('strong').textContent=item.label+'（cm）';
+    editor.querySelector('small').textContent=item.hint;
+    editor.querySelector('output').textContent='';
+    input.value=U.r2(item.value);
+    editor.hidden=false;input.focus();input.select();
+    editor.onsubmit=e=>{
+      e.preventDefault();
+      try{
+        const v=Number(input.value);
+        if(!Number.isFinite(v)||v<.01||v>10000)throw Error('请输入 0.01 至 10000 cm');
+        if(v===U.r2(item.value)){editor.hidden=true;return;}
+        const next=U.clone(params);
+        item.set(next,v);
+        editor.hidden=true;apply(next);
+      }catch(err){editor.hidden=false;editor.querySelector('output').textContent=err.message;}
+    };
+  }
+  editor.querySelector('[type=button]').onclick=()=>editor.hidden=true;
+  editor.onkeydown=e=>{if(e.key==='Escape')editor.hidden=true;};
+
+  el.onkeydown=e=>{if(e.target.hasAttribute('data-dim')&&['Enter',' '].includes(e.key)){e.preventDefault();openDim(e.target);}};
   function paint() {
-    if(model.chair){el.innerHTML=window.chairSVG(model.chair,angle,tilt,zoom);return;}
+    if(model.chair){
+      let rows;
+      el.innerHTML=Sections.svg(model.chair,angle,tilt,zoom,v=>rows=v);
+      if(rows)annotate(null,rows);
+      return;
+    }
     const {points, x, y, width, height, H} = model;
     const c = Math.cos(angle), s = Math.sin(angle), t = Math.sin(tilt);
     const pts = points.map(([u,v]) => {
@@ -47,22 +109,45 @@ window.CoverView = (() => {
       walls+=smooth?face.replace('#115e59',fill).replace('stroke-width="1.2"','stroke-width="0.65"'):face;
     }
     el.innerHTML = '<svg viewBox="0 0 320 215" role="img" aria-label="异形罩立体预览">'+walls+poly(pts,'#b9eee3')+'</svg>';
+    const project=([u,v],down=0)=>{
+      u-=x+width/2;v-=y+height/2;
+      return [160+(u*c-v*s)*k,106+((u*s+v*c)*t-h/2+down*Math.cos(tilt))*k];
+    };
+    if(type==='round'){
+      const ends=[-1,1].map(sign=>project([sign*c*width/2,-sign*s*width/2]));
+      el.querySelector('svg').insertAdjacentHTML('beforeend',`<polyline points="${ends.join(' ')}" stroke="#086e66" stroke-dasharray="4 3"/>`);
+    }
+    annotate(project);
   }
   function toggle() {
     el.hidden = !model || !show;
-    flat.hidden = !!model?.chair;
-    document.querySelector('#switchShape').hidden=!!model?.chair;
+    flat.hidden = !!model && type!=='irregular';pages.hidden=true;
+    document.querySelector('#switchShape').hidden=type!=='irregular';
     document.querySelector('#solidBar').hidden = !model;
     document.querySelector('#solidTools').hidden = el.hidden;
     document.querySelector('#switchShape').textContent = show?'收起 3D':'查看 3D 立体图';
-    document.querySelector('#shapeHint').textContent = !model?'':show?'拖动旋转 · 滚轮缩放'+(model.H?'':' · 罩高为零，当前为平面'):'拖动编号点调整轮廓';
+    document.querySelector('#shapeHint').textContent = !model?'':show?'点击尺寸修改（cm） · 拖动旋转'+(model.H?'':' · 罩高为零，当前为平面'):'拖动编号点调整轮廓';
     if (!el.hidden) paint();
   }
   document.querySelector('#switchShape').onclick=()=>{show=!show;toggle();};
-  el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,angle,tilt];};
+  el.onpointerdown=e=>{
+    if(drag||e.button!==0||!editor.hidden)return;
+    el.setPointerCapture(e.pointerId);
+    drag=[e.clientX,e.clientY,angle,tilt];
+    drag.pointer=e.pointerId;
+    drag.tag=e.target.closest('[data-dim]');
+  };
+  el.onpointerup=e=>{
+    if(!drag||drag.pointer!==e.pointerId)return;
+    const press=drag;
+    drag=null;
+    if(!press.moved&&press.tag)openDim(press.tag);
+  };
   el.onlostpointercapture=()=>drag=null;
   el.onpointermove=e=>{
-    if (!drag) return;
+    if (!drag||drag.pointer!==e.pointerId) return;
+    if(!drag.moved&&Math.hypot(e.clientX-drag[0],e.clientY-drag[1])<5)return;
+    drag.moved=true;
     angle=drag[2]+(e.clientX-drag[0])*.012;
     tilt=Math.min(1.53,Math.max(.08,drag[3]+(e.clientY-drag[1])*.01));paint();
   };
@@ -70,7 +155,26 @@ window.CoverView = (() => {
   el.onwheel=e=>{e.preventDefault();scale(e.deltaY>0?.9:1.1);};
   document.querySelector('#solidTools').onclick=e=>{
     if(e.target.dataset.zoom) scale(+e.target.dataset.zoom);
-    if(e.target.id==='homeShape'){angle=model.chair?.88:.58;tilt=model.chair?.32:.62;zoom=1;paint();}
+    if(e.target.id==='homeShape'){angle=type==='chair'?.88:type==='profile'?1.03:.58;tilt=type==='chair'?.32:.46;zoom=1;paint();}
   };
-  return (p,chair)=>{if(chair && !model?.chair){angle=.88;tilt=.32;zoom=1;}if(chair || model?.chair) show=true;model=chair?{chair,H:chair.H}:p?{...window.Outline.measure(p),H:Math.max(0,+p.H||0)}:null;toggle();};
+  return (kind,p,commit)=>{
+    if(typeof kind==='object'){p=kind;kind='irregular';}
+    if(commit)apply=commit;
+    const changed=type!==kind||prevMode!==p.mode;prevMode=p.mode;
+    type=kind;params=p;editor.hidden=true;
+    if(changed){
+      angle=kind==='chair'?.88:kind==='profile'?1.03:.58;tilt=kind==='chair'?.32:.46;zoom=1;page=0;show=true;
+    }
+    const H=kind==='square'&&p.mode==='flat'?0:U.pos(p.H);
+    if(kind==='irregular')model={...Outline.measure(p),H};
+    else if(kind==='chair'||kind==='profile'){
+      const f=Templates.front(p),max=Math.max(H,f);
+      model=p.L>0&&p.W>0&&H>0?{chair:kind==='chair'?{...p,H:max,sections:[[0,100,f/max*100],[100,100,H/max*100]]}:p,H}:null;
+    }else if(['rect','round','square'].includes(kind)){
+      const round=kind==='round',width=U.pos(round?p.D:p.L),height=kind==='rect'?U.pos(p.W):width;
+      const points=round?Array.from({length:64},(_,i)=>[Math.cos(i*Math.PI/32)*width/2,Math.sin(i*Math.PI/32)*width/2]):[[0,0],[width,0],[width,height],[0,height]];
+      model=width&&height?{points,handles:round?[]:points,x:round?-width/2:0,y:round?-height/2:0,width,height,H}:null;
+    }else model=null;
+    toggle();
+  };
 })();
