@@ -557,3 +557,7 @@ dialog::backdrop { background: rgba(15, 23, 42, .45); }
 #solidBar .btn {padding-inline:8px}
 #solidTools {display:inline-flex;gap:4px}
 .schem.noMeasurements #schemSvg text {visibility:hidden}
+#pointList {display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+#pointList button {min-width:36px;min-height:36px;border-radius:50%}
+#pointList button[aria-pressed=true],#schemSvg .selectedPoint circle {background:#0f766e;color:white;stroke:#fbbf24;stroke-width:2.5}
+#deletePoint {color:#b42318}

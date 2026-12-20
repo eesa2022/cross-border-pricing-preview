@@ -150,7 +150,7 @@
       <polygon points="${(shape.segments?shape.points.map(plot):pts).join(' ')}" fill="#dbeafe" stroke="#365de0" stroke-width="2"/>${edges}${controls}${handles}</svg>`;
   }
 
-  function edit(host, p, commit, toast, live) {
+  function edit(host, p, commit, toast, live, select) {
     let drag;
     host.onpointerdown = event => {
       const handle = event.target.closest('[data-point],[data-edge],[data-curve]');
@@ -170,7 +170,7 @@
       }
       const svg = host.querySelector('svg');
       const pixels = svg.getScreenCTM().a * Number(svg.dataset.scale);
-      drag = {id:event.pointerId, x:event.clientX, y:event.clientY, frame, points, i, pixels, control, curves, origin:adding?points[i]:origin};
+      drag = {id:event.pointerId, x:event.clientX, y:event.clientY, frame, points, i, pixels, control, adding, curves, origin:adding?points[i]:origin};
       host.setPointerCapture(event.pointerId);
       event.preventDefault();
     };
@@ -219,6 +219,7 @@
       host.innerHTML = draw(p);
       if(last.error){live?.(p);toast(last.error);}
       else if(last.moved)commit(last.tee||last.next);
+      if(!last.error && (!last.adding || last.moved))select?.(last.i);
     };
     host.onpointercancel = host.onlostpointercapture = event => {
       if (drag && drag.id === event.pointerId) {

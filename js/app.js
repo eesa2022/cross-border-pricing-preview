@@ -289,6 +289,11 @@
     return SC.caption('irregular',p) + ' · 顶点(cm) ' + window.Outline.measure(p).handles.map(pt=>pt.map(r2).join(',')).join(' / ')+
       (p.mode==='custom'?(p.curves||[]).map((c,i)=>c?` · 边${i+1} ${c.kind==='arc'?'圆弧':'贝塞尔'} 弧高${r2(c.h)}cm${c.shift?' 偏移'+r2(c.shift)+'cm':''}`:'').join(''):'');
   }
+  function highlightPoint(){
+    const index=$('#curveEdge').value;
+    $$('#pointList button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.index===index));
+    $$('#schemSvg [data-point]').forEach(g=>g.classList.toggle('selectedPoint',g.dataset.point===index));
+  }
   function renderSchematic() {
     const type = S.product.type, p = S.product.params[type];
     if (type === 'irregular' && $('#shapeNote')) {
@@ -296,6 +301,7 @@
       $('#shapeNote').textContent = p.mode === 'tee' ? `实际横梁进深 ${+m.depth.toFixed(2)} cm，竖身宽 ${+m.stem.toFixed(2)} cm，左伸 ${+m.left.toFixed(2)} cm，右伸 ${+(m.width-m.left-m.stem).toFixed(2)} cm（超出范围自动限位）` : '当前轮廓 · ' + m.edges.length + ' 条边';
     }
     $('#schemSvg').innerHTML = SC.render(type, p);
+    if($('#pointList'))highlightPoint();
     window.CoverView(type,p,next=>{
       Object.assign(p,next);
       syncTemplate(S,false);renderParams();renderPieces();recompute(true);
@@ -790,10 +796,21 @@
     if(type==='chair') h+='<p class="note wide">前高填 0 时暂按后高的 65% 估算。按直斜面打样，侧幅按矩形备料后对称修裁。请在正式报价前实测前高和靠背弧度。</p>';
     if (type === 'irregular') {
       if(p.mode==='custom')h+=`<div class="f wide">
-        <span>顶点坐标 X, Y（cm）· 每行一点，向右、向下为正</span>
+        <strong>选择顶点 · 与图中编号对应</strong>
+        <div id="pointList"></div>
+        <small id="unitAlert" style="color:#b45309"></small>
+        <div class="curveGrid">
+          <label>横坐标 X（向右为正，cm）<input id="pointX" type="number" step="any"></label>
+          <label>纵坐标 Y（向下为正，cm）<input id="pointY" type="number" step="any"></label>
+          <label><span id="edgeTitle"></span><input id="pointLength" type="number" step="any"></label>
+          <div style="align-self:end"><button class="btn sm" id="deletePoint"></button> <button class="btn sm" id="undoShape" disabled>撤销上一步</button></div>
+        </div>
+        <small id="curveError" role="alert" style="color:#b42318"></small>
+        <p class="note">点编号选点，拖绿色点移动，拖直边上的 ＋ 加点。改边长时固定起点，移动下一点。删除后相邻两点用直线连接。</p>
+        <details><summary>批量编辑坐标</summary>
+        <p class="note">每行一个点，按编号从 1 开始填写 X, Y（cm）。增减行数会重置曲线。</p>
         <textarea id="coords" rows="5">${esc(p.coords.replaceAll(';','\n'))}</textarea>
-        <div><button class="btn sm" id="undoShape" disabled>撤销上一步</button> <button class="btn sm" id="restoreCoords">恢复有效坐标</button></div>
-        <p class="note">拖绿色点改坐标，拖直线上的 ＋ 加点。手动增减坐标行会重置曲线。</p>
+        <div><button class="btn sm" id="applyCoords">应用坐标</button> <button class="btn sm" id="restoreCoords">恢复有效坐标</button></div></details>
         <div class="curveGrid">
           <label>选择边<select class="sel" id="curveEdge"></select></label>
           <label>形状<select class="sel" id="curveKind"><option value="line">直线</option><option value="arc">圆弧</option><option value="bezier">贝塞尔曲线</option></select></label>
@@ -801,7 +818,7 @@
           <label>半径 cm<input type="number" step="any" min="0" id="radius"></label>
           <label>控制点沿边偏移 cm<input type="number" step="any" id="shift"></label>
         </div>
-        <small id="curveLength"></small><small id="curveError" role="alert" style="color:#b42318"></small>
+        <small id="curveLength"></small>
         <p class="note">拖橙色控制点调整曲线，弧高正负切换方向。圆弧最大为半圆，贝塞尔可左右偏移。</p></div>`;
       h += '<p class="note wide" id="shapeNote"></p><p class="note wide">顶面按外接矩形备料，沿轮廓修裁。侧围按相邻编号逐边生成，罩高填 0 可做平面盖布。</p>';
     }
@@ -876,9 +893,63 @@
     const history=[], coords=$('#coords'), picker=$('#curveEdge'), kind=$('#curveKind');
     const sag=$('#sag'), radius=$('#radius'), shift=$('#shift'), error=$('#curveError');
     const format=pts=>pts.map(pt=>pt.join(', ')).join('\n');
+    const list=$('#pointList'), remove=$('#deletePoint');
+    function selectPoint(i){
+      picker.value=i;
+      error.textContent='';
+      controls(p);
+    }
+    list.onclick=e=>{if(e.target.dataset.index!=null)selectPoint(+e.target.dataset.index);};
+    remove.onclick=()=>{
+      const pts=Outline.parse(p.coords),n=pts.length,i=+picker.value;
+      if(n<=3)return;
+      const curves=pts.map((_,k)=>p.curves?.[k]||null);
+      curves[(i+n-1)%n]=null;
+      curves.splice(i,1);
+      pts.splice(i,1);
+      changeOutline({coords:pts.join(';'),curves});
+    };
+    for(const id of ['pointX','pointY','pointLength']){
+      const input=$('#'+id);
+      input.onkeydown=e=>{
+        if(e.key==='Enter'){e.preventDefault();input.blur();}
+        if(e.key==='Escape'){controls(p);input.blur();}
+      };
+      input.onchange=()=>{
+        const i=+picker.value,v=input.valueAsNumber,m=Outline.measure(p);
+        try{
+          if(!Number.isFinite(v))throw Error('请填写数字');
+          if(id==='pointLength'){
+            if(v<=0)throw Error('边长必须大于 0');
+            const q=clone(p);
+            CoverDimensions('irregular',p,{...m,H:p.H},pt=>pt)[i].set(q,v);
+            changeOutline({coords:q.coords,curves:q.curves});
+          }else{
+            m.handles[i][id==='pointX'?0:1]=v;
+            const value=m.handles.join(';');
+            if(Outline.parse(value).length!==m.handles.length)throw Error('顶点不能重合');
+            changeOutline({coords:value});
+          }
+        }catch(e){error.textContent=e.message;}
+        controls(p);
+      };
+    }
     function controls(state){
       const m=Outline.measure(state),n=m.edges.length;
-      if(picker.options.length!==n)picker.innerHTML=m.edges.map((_,i)=>`<option value="${i}">边 ${i+1} → ${(i+1)%n+1}</option>`).join('');
+      const selected=Math.min(+picker.value,n-1);
+      if(picker.options.length!==n){
+        list.innerHTML=m.handles.map((_,i)=>`<button class="btn sm" data-index="${i}">${i+1}</button>`).join('');
+        picker.innerHTML=m.edges.map((_,i)=>`<option value="${i}">边 ${i+1} → ${(i+1)%n+1}</option>`).join('');
+        picker.value=selected;
+      }
+      highlightPoint();
+      $('#pointX').value=r2(m.handles[selected][0]);
+      $('#pointY').value=r2(m.handles[selected][1]);
+      $('#pointLength').value=r2(m.edges[selected]);
+      $('#edgeTitle').textContent=`边长 ${selected+1} → ${(selected+1)%n+1}（cm）`;
+      remove.disabled=n<=3;
+      remove.textContent='删除第 '+(selected+1)+' 点';
+      $('#unitAlert').textContent=Math.max(m.width,m.height)>1000?`轮廓约 ${r2(m.width/100)} × ${r2(m.height/100)} 米，请核对坐标单位是否为厘米。`:'';
       const i=+picker.value,curve=state.curves?.[i],seg=m.segments[i];
       kind.value=curve?.kind||'line';
       sag.parentElement.hidden=kind.value==='line';
@@ -907,7 +978,7 @@
         controls(p);syncTemplate(S,false);renderPieces();recompute(true);
       }catch(e){error.textContent=e.message;}
     }
-    coords.oninput=()=>{
+    $('#applyCoords').onclick=()=>{
       try{
         const pts=Outline.parse(coords.value);
         const curves=pts.length===Outline.parse(p.coords).length?p.curves:[];
@@ -934,7 +1005,7 @@
     }
     $('#undoShape').onclick=()=>changeOutline(history.pop(),true);
     $('#restoreCoords').onclick=()=>{live(p);error.textContent='';};
-    Outline.edit($('#schemSvg'),p,changeOutline,toast,live);
+    Outline.edit($('#schemSvg'),p,changeOutline,toast,live,selectPoint);
     controls(p);
 
   }
