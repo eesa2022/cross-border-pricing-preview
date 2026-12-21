@@ -54,9 +54,13 @@
     const outer = valid ? measured : estimated;
     const auto = fit(u, inner);
     const manual = C.mode === 'manual';
-    const perCtn = manual ? Math.max(0, Math.floor(pos(C.perCtn))) : auto.n;
     const unitG = productG + pos(U.g);
     const ctnKg = pos(C.kg);
+    const maxKg = pos(C.maxKg);
+    // 毛重上限允许的件数；自动装箱取尺寸和重量两者中较小的
+    const weightAllow = maxKg > 0 && unitG > 0 ? Math.max(0, Math.floor(((maxKg - ctnKg) * 1000) / unitG + 1e-9)) : Infinity;
+    const weightLimited = !manual && weightAllow < auto.n;
+    const perCtn = manual ? Math.max(0, Math.floor(pos(C.perCtn))) : Math.min(auto.n, weightAllow);
     const grossKg = perCtn * unitG / 1000 + ctnKg;
     const cbm = outer[0] * outer[1] * outer[2] / 1e6;
     const qty = Math.max(1, Math.floor(pos(orderQty, 1)));
@@ -73,15 +77,16 @@
     else if (!manual && outer.every((v) => v > 0) && auto.n === 0) warnings.push('单品包装比外箱内径还大，一件也放不下：请加大外箱或改小包装。');
     if (manual && perCtn > auto.n)
       warnings.push(`按外箱内径整齐码放最多 ${auto.n} 件，手填 ${perCtn} 件需要折叠或压缩，请实际装箱核对。`);
-    const maxKg = pos(C.maxKg);
-    if (maxKg > 0 && perCtn > 0 && grossKg > maxKg) {
-      const allow = Math.max(0, Math.floor(((maxKg - ctnKg) * 1000) / Math.max(unitG, 1)));
-      warnings.push(`单箱毛重 ${grossKg.toFixed(1)}kg 超过上限 ${maxKg}kg，每箱最多装 ${allow} 件。`);
-    }
+    if (weightLimited && perCtn > 0)
+      warnings.push(`按尺寸每箱能装 ${auto.n} 件，但毛重会超过上限 ${maxKg}kg，已按重量改为每箱 ${perCtn} 件。`);
+    if (weightLimited && perCtn === 0)
+      warnings.push(`空箱加一件就超过毛重上限 ${maxKg}kg，请检查毛重上限或空箱重量。`);
+    if (manual && maxKg > 0 && perCtn > 0 && grossKg > maxKg + 1e-9)
+      warnings.push(`单箱毛重 ${grossKg.toFixed(1)}kg 超过上限 ${maxKg}kg，每箱最多装 ${weightAllow} 件。`);
     const containers = cbm > 0 && perCtn > 0 ? CONTAINERS.map(([k, v]) => ({ k, ctns: Math.floor(v / cbm), pcs: Math.floor(v / cbm) * perCtn })) : [];
 
     return {
-      u, inner, outer, measured:valid, auto, manual, perCtn, unitG, ctnKg, grossKg, cbm, qty, cartons, lastCtn, cartonShare, perUnitCost, fillRate,
+      u, inner, outer, measured:valid, auto, manual, perCtn, weightLimited, maxKg, unitG, ctnKg, grossKg, cbm, qty, cartons, lastCtn, cartonShare, perUnitCost, fillRate,
       totalKg: cartons * ctnKg + qty * unitG / 1000, totalCbm: cartons * cbm, warnings, containers,
       suggest: suggest(u, perCtn, wall),
     };

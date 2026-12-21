@@ -21,7 +21,7 @@
     square: {
       name: '正方形罩子', hint: '平面盖布 / 立体方罩',
       switches: [['mode', '结构', [['3d', '立体方罩'], ['flat', '平面盖布']]]],
-      fields: [['L', '边长 L'], ['H', '高度 H', 'mode:3d'], ['hem', '底边折边', 'mode:3d']],
+      fields: [['L', '边长 L'], ['H', '高度 H', 'mode:3d'], ['hem', '折边（立体罩为底边，盖布为四周）']],
     },
     rect: {
       name: '长方形罩子', hint: '家具罩、设备防尘罩',
@@ -89,16 +89,24 @@
     switch (type) {
       case 'irregular': {
         const m = g.Outline.measure(p);
-        add('top', '异形顶面（外接矩形，按轮廓修裁）', m.width, m.height, 1);
+        // 罩高为 0 是平面盖布：四周都要折边，外接矩形每边加一道折边
+        const edgeHem = H > 0 ? 0 : hem;
+        add('top', edgeHem ? '异形盖布（外接矩形含四周折边，按轮廓修裁）' : '异形顶面（外接矩形，按轮廓修裁）', m.width + 2 * edgeHem, m.height + 2 * edgeHem, 1);
         out[0].netArea = m.area;
-        out[0].outline = m.points.map(([x,y])=>[x-m.x,y-m.y]);
+        out[0].outline = m.points.map(([x,y])=>[x-m.x+edgeHem,y-m.y+edgeHem]);
+        if (edgeHem) out[0].flat = true;
         if (H > 0) m.edges.forEach((length,i) => add('edge'+i, (m.segments?.[i]?.ctrl?'弧边侧围 ':'侧围 ')+(i+1)+'–'+((i+1)%m.edges.length+1), length, H+hem, 1));
         hints.binding = m.edges.reduce((sum,n)=>sum+n,0);
         break;
       }
       case 'square':
-        add('top', p.mode === 'flat' ? '盖布' : '顶面', L, L, 1);
-        if (p.mode !== 'flat') add('side', '侧面', L, H + hem, 4);
+        if (p.mode === 'flat') {
+          add('top', '盖布（四周含折边）', L + 2 * hem, L + 2 * hem, 1);
+          out[0].flat = true;
+        } else {
+          add('top', '顶面', L, L, 1);
+          add('side', '侧面', L, H + hem, 4);
+        }
         hints.binding = 4 * L;
         break;
       case 'profile':
