@@ -69,7 +69,7 @@ window.DrawingEditor=function(p,commit,select,history,redo,travel){
         const [x,y]=mid;
         if(e.ctrl){
           const [u,v]=map(e.ctrl);
-          dots+=`<g data-bend="${i}"><circle cx="${u}" cy="${v}" r="18" fill="transparent"/><circle cx="${u}" cy="${v}" r="10" stroke="white" stroke-width="2" fill="#ed8a15"/></g>`;
+          dots+=`<g data-bend="${i}"><circle cx="${u}" cy="${v}" r="23" fill="transparent"/><circle cx="${u}" cy="${v}" r="10" stroke="white" stroke-width="2" fill="#ed8a15"/></g>`;
         }else if(distance(a,b)>61){
           dots+=`<g data-plus="${i}" transform="translate(${x} ${y})"><circle r="19" fill="transparent"/><circle r="13" stroke="#08766e" fill="white"/><path d="M-6 0H6M0 -6V6" stroke="#08766e" stroke-width="2"/></g>`;
         }
@@ -97,10 +97,10 @@ window.DrawingEditor=function(p,commit,select,history,redo,travel){
     if(commit({coords:q.coords,curves:q.curves||[]})){close();return true;}
     note($('#curveError').textContent);return false;
   }
-  function insert(i){
-    const m=Outline.measure(p),pts=m.handles,n=pts.length,e=m.segments[i];
+  function insert(i,source=p){
+    const m=Outline.measure(source),pts=m.handles,n=pts.length,e=m.segments[i];
     if(n>=40)return note('最多 40 个点');
-    const curves=pts.map((_,j)=>p.curves?.[j]||null);
+    const curves=pts.map((_,j)=>source.curves?.[j]||null);
     const a=pts[i],b=pts[(i+1)%n];
     // Subdivide arcs and quadratic curves without changing their outline.
     function half(u,v,t){
@@ -131,25 +131,31 @@ window.DrawingEditor=function(p,commit,select,history,redo,travel){
       $('#dropNode').onclick=()=>{$('#deletePoint').click();if($('#curveError').textContent)note($('#curveError').textContent);else close();};
     }else{
       $('#bendType').value=p.curves?.[i]?.kind||'line';
-      $('#splitEdge').onclick=()=>insert(i);
+      $('#splitEdge').onclick=()=>{const q=trial();if(q)insert(i,q);};
+      $('#bendType').onchange=trial;
     }
     const hint=node?'修改长度会移动终点，邻边随之变化':'选圆弧后，拖橙色点调弧度';
     note(hint);
     function trial(){
       try{
-        const q=clone(p);
-        if(!node && $('#bendType').value!==(p.curves?.[i]?.kind||'line')){
+        const q=clone(node?p:preview||p);
+        const changing=!node && $('#bendType').value!==(q.curves?.[i]?.kind||'line');
+        if(changing){
           q.curves=q.curves||[];
-          q.curves[i]=$('#bendType').value==='line'?null:{kind:'arc',h:-distance(m.handles[i],m.handles[(i+1)%n])/8};
+          const pts=Outline.parse(q.coords),kind=$('#bendType').value;
+          q.curves[i]=kind==='line'?null:kind==='bezier'?clone(p.curves[i]):
+            {kind:'arc',h:-distance(pts[i],pts[(i+1)%n])/8};
         }
         for(const k of indexes){
           const v=sheet.querySelector('[data-length="'+k+'"]').valueAsNumber;
           if(!(v>0))throw Error('请输入大于 0 的长度');
           const current=Outline.measure(q);
-          if(v!==r2(m.edges[k])||node&&indexes[0]!==k&&r2(current.edges[k])!==v)
+          if(!changing && v!==r2(current.edges[k]))
             CoverDimensions('irregular',q,{...current,H:p.H},pt=>pt)[k].set(q,v);
         }
-        Outline.measure(q);preview=q;note(hint);paint();return q;
+        const next=Outline.measure(q);
+        if(changing)sheet.querySelector('[data-length]').value=r2(next.edges[i]);
+        preview=q;note(hint);paint();return q;
       }catch(err){note(err.message);return null;}
     }
     sheet.oninput=trial;
@@ -192,8 +198,15 @@ window.DrawingEditor=function(p,commit,select,history,redo,travel){
       const [a,b]=fingers.values();
       gesture={pinch:true,start:middle(a,b),dist:distance(a,b)||1,zoom,dx,dy};return;
     }
-    if(!sheet.hidden&&!free){close();return;}
     const tag=e.target.closest('g')?.dataset||{};
+    // The open edge panel owns a draft until the user confirms or cancels.
+    if(active?.edge!=null){
+      const draft=preview||p;
+      if(+tag.bend===active.edge)gesture={start,tag,dx,dy,draft};
+      else note('点确定保存当前修改，或点取消返回');
+      return;
+    }
+    if(!sheet.hidden&&!free){close();return;}
     gesture={start,tag,dx,dy};
   };
   svg.onpointermove=e=>{
@@ -212,7 +225,7 @@ window.DrawingEditor=function(p,commit,select,history,redo,travel){
     g.moved=true;
     const {node,bend}=g.tag,ux=pos[0]-g.start[0],uy=pos[1]-g.start[1];
     if(free||node==null&&bend==null){dx=g.dx+ux;dy=g.dy+uy;paint();return;}
-    const m=Outline.measure(p),pts=m.handles,q=clone(p),i=+(node??bend);
+    const base=g.draft||p,m=Outline.measure(base),pts=m.handles,q=clone(base),i=+(node??bend);
     if(node!=null){
       pts[i]=[r2(pts[i][0]+ux/frame.k),r2(pts[i][1]+uy/frame.k)];
       q.coords=pts.join(';');
@@ -225,7 +238,9 @@ window.DrawingEditor=function(p,commit,select,history,redo,travel){
     }
     try{
       if(Outline.measure(q).handles.length!==pts.length)throw Error('点不能重合');
-      preview=q;g.error=null;paint(true);
+      preview=q;g.error=null;
+      if(g.draft)sheet.querySelector('[data-length]').value=r2(Outline.measure(q).edges[i]);
+      paint(true);
     }catch(err){g.error=err.message;}
   };
   svg.onpointerup=e=>{
@@ -234,6 +249,11 @@ window.DrawingEditor=function(p,commit,select,history,redo,travel){
     if(!g)return;
     if(g.pinch){if(sheet.hidden)preview=null;paint();return;}
     const {node,bend,line,plus}=g.tag;
+    if(g.draft){
+      if(g.error){restoreDraft(g);note(g.error);}
+      else if(g.moved){note('可继续调整，点确定保存');paint();}
+      return;
+    }
     if(g.moved){
       if(g.error){close();note(g.error);}
       else if(preview)save(preview);
@@ -248,7 +268,17 @@ window.DrawingEditor=function(p,commit,select,history,redo,travel){
     else if(node!=null)edit(+node,true);
     else if(line!=null||bend!=null)edit(+(line??bend),false);
   };
-  svg.onpointercancel=e=>{fingers.delete(e.pointerId);gesture=preview=null;paint();};
+  function restoreDraft(g){
+    preview=g.draft;
+    sheet.querySelector('[data-length]').value=r2(Outline.measure(preview).edges[active.edge]);
+    paint();
+  }
+  svg.onpointercancel=e=>{
+    fingers.delete(e.pointerId);
+    if(gesture?.draft)restoreDraft(gesture);
+    else if(sheet.hidden){preview=null;paint();}
+    gesture=null;
+  };
   $('#backDraw').onclick=()=>{
     if(free){free.pop();update();return;}
     close();travel(history,redo);
