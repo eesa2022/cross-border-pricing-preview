@@ -20,8 +20,13 @@ window.Sections = (() => {
       const [a,b,c]=rows[i-1], slope=Math.hypot(x-a,h-c),side=Math.hypot(x-a,(w-b)/2);
       add('roof'+i,'顶幅 '+i+'（修裁）',slope,Math.max(w,b),1);
       out.at(-1).netArea=slope*(w+b)/2;
+      const half=Math.max(w,b)/2;
+      out.at(-1).outline=[[0,half-b/2],[slope,half-w/2],[slope,half+w/2],[0,half+b/2]];
       add('wall'+i,'侧幅 '+i+'（左右修裁）',side,Math.max(h,c)+hem,2);
       out.at(-1).netArea=side*((h+c)/2+hem);
+      const bottom=Math.max(c,h)+hem;
+      out.at(-1).outline=[[0,bottom-c-hem],[side,bottom-h-hem],[side,bottom],[0,bottom]];
+      out.at(-1).mirror=true;
       edge+=2*side;
     });
     return edge;

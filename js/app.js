@@ -164,6 +164,19 @@
   function calc(st, withMarket = true) {
     const gen = T.generate(st.product.type, st.product.params[st.product.type]);
     st.hints = gen.hints;
+    // Resolve geometry again on load, including plans stored before outlines were drawn.
+    for(const pc of st.pieces){
+      const tpl=gen.pieces.find(g=>pc.tpl===st.product.type+':'+g.key);
+      const match=!!tpl && +pc.l===r2(tpl.l) && +pc.w===r2(tpl.w);
+      Object.defineProperties(pc,{
+        matchesTemplate:{value:match,configurable:true},
+        pattern:{value:match?tpl:null,configurable:true}
+      });
+      if(tpl){
+        pc.netArea=match?tpl.netArea:undefined;
+        if(!pc.locked)pc.name=tpl.name;
+      }
+    }
     const fabrics = st.fabrics.map((f) => {
       const pcs = st.pieces.filter((p) => p.fabric === f.id);
       const pack = PK.packFabric(f, pcs, st.nest);
@@ -284,6 +297,13 @@
     document.title = (S.name ? S.name + ' · ' : '') + '布艺算料核价';
   }
 
+  function productionSpec(){
+    const type=S.product.type,p=S.product.params[type];
+    if(type==='irregular')return outlineSpec();
+    const caption=SC.caption(type,p,T.TYPES[type].name);
+    if(type!=='profile')return caption;
+    return caption+' · 截面位置/宽/高 (cm) '+Sections.stations(p).map(row=>row.map(r2).join('/')).join('，');
+  }
   function outlineSpec() {
     const p = S.product.params.irregular;
     return SC.caption('irregular',p) + ' · 顶点(cm) ' + window.Outline.measure(p).handles.map(pt=>pt.map(r2).join(',')).join(' / ')+
@@ -324,7 +344,7 @@
       ['单箱体积', `${fmt(g.cbm, 3)} m³`, g.perCtn ? `装满率 ${pct(g.fillRate, 0)}` : ''],
       ['总箱数', g.cartons ? `${g.cartons} 箱` : '—', g.cartons ? `${g.qty} 件${g.lastCtn !== g.perCtn ? `，尾箱 ${g.lastCtn} 件` : ''}` : ''],
       ['总毛重 / 总体积', g.cartons ? `${fmt(g.totalKg, 1)} kg` : '—', g.cartons ? `${fmt(g.totalCbm, 2)} m³` : ''],
-      ['单件包装费', cny(g.perUnitCost), `包材 ${cny(pos(pk.unit.price))} + 外箱 ${g.perCtn ? cny(pos(pk.carton.price) / g.perCtn) : '—'}`],
+      ['单件包装费', cny(g.perUnitCost), `包材 ${cny(pos(pk.unit.price))} + 外箱按总箱数分摊 ${g.perCtn ? cny(g.cartonShare) : '—'}`],
     ].map((x) => `<div><span>${x[0]}</span><b>${x[1]}</b><em>${x[2]}</em></div>`).join('');
     const warns = g.warnings.map((w) => `<div class="alert warn">${esc(w)}</div>`);
     const notes = [];
@@ -363,7 +383,7 @@
     const used = R.fabrics.filter((f) => f.pieces);
     const m = used.reduce((s, f) => s + f.pack.perUnitM, 0);
     out('sum1', esc(SC.caption(type, p, T.TYPES[type].name)));
-    out('sum2', used.length ? `${fmt(m, 2)} 米/件 · 利用率 ${pct(used[0].pack.utilization, 0)}` : '还没有裁片');
+    out('sum2', used.length ? `${fmt(m, 2)} 米/件 · 备料占布 ${pct(used.reduce((a,f)=>a+f.pack.cutArea,0)/(used.reduce((a,f)=>a+f.pack.width*f.pack.perUnitM*100,0)||1), 0)}` : '还没有裁片');
     out('sum3', `辅料 ${cny(c.accCost)} · 工序 ${cny(c.procCost)}`);
     out('sum4', g.perCtn ? `${g.perCtn} 件/箱 · ${g.cartons} 箱` : '未装箱');
     out('sum5', `普票 ${cny(c.plain)}`);
@@ -447,15 +467,15 @@
         <div><span>面料用量</span><b>${fmt(f.totalM, 1)} 米</b><em>平均 ${fmt(f.perUnitM, 3)} 米/件</em></div>
         <div><span>采购</span><b>${f.rolls ? `${f.rolls.n} 卷` : `${Math.ceil(f.totalM)} 米`}</b><em>${f.rolls ? `${f.rolls.buyM} 米，剩约 ${fmt(f.rolls.leftM, 1)} 米` : '未按卷算'}</em></div>
         <div><span>拉布</span><b>${f.lays.length} 床 · ${f.plies} 层</b><em>实裁 ${f.cutSets} 套${f.extra > 0 ? `，多出 ${f.extra} 套` : ''}</em></div>
-        <div><span>裁片</span><b>${f.piecesTotal} 片</b><em>利用率 ${pct(f.pk.utilization)}</em></div>
+        <div><span>裁片</span><b>${f.piecesTotal} 片</b><em>备料占布 ${pct(f.pk.utilization)} · 净片 ${pct(f.pk.netRatio)}</em></div>
         ${sp ? `<div><span>面料金额</span><b>${cny(f.amount)}</b><em>按用量 ${fmt(f.totalM, 1)} 米</em></div>` : ''}
       </div>
-      <div class="table-wrap"><table class="grid ct"><thead><tr><th>编号</th><th>裁片</th><th class="r">下料尺寸 cm</th><th>纹路</th><th class="r">每套</th><th class="r">每床每层</th><th class="r">需要</th><th class="r">实裁</th></tr></thead><tbody>
+      <div class="table-wrap"><table class="grid ct"><thead><tr><th>编号</th><th>裁片</th><th class="r">备料经向 × 纬向 cm</th><th>纹路</th><th class="r">每套</th><th class="r">每床每层</th><th class="r">需要</th><th class="r">实裁</th></tr></thead><tbody>
       ${f.rows.map((r) => `<tr><td><b class="code">${r.code}</b></td><td>${esc(r.name)}${r.split ? ` <span class="badge warn">拆 ${r.split} 片拼接</span>` : ''}${r.shape === 'circle' ? ' <span class="badge">圆片</span>' : ''}</td>
-        <td class="r mono">${r2(r.cutA)} × ${r2(r.cutB)}</td><td>${r.grain}</td><td class="r mono">${r.perSet}</td><td class="r mono">${r.perMarker}</td><td class="r mono">${r.need}</td><td class="r mono"><b>${r.cut}</b></td></tr>`).join('')}
+        <td class="r mono">${r.sizes.map(z=>r2(z.a)+' × '+r2(z.b)+(r.sizes.length>1?' · '+z.count+'片/层':'')).join('<br>')}</td><td>${r.grain}</td><td class="r mono">${r.perSet}</td><td class="r mono">${r.perMarker}</td><td class="r mono">${r.need}</td><td class="r mono"><b>${r.cut}</b></td></tr>`).join('')}
       </tbody><tfoot><tr><td colspan="6">合计</td><td class="r mono">${f.rows.reduce((s, r) => s + r.need, 0)}</td><td class="r mono"><b>${f.piecesTotal}</b></td></tr></tfoot></table></div>
       <h4>唛架图 <span class="muted small">一层 ${f.k} 套，唛架长 ${m2(f.pk.markerLen / 100)} 米 + 头尾余量 ${pos(S.cut.plyLoss)}cm</span></h4>
-      <div class="svg-wrap">${svg}</div>
+      ${patternGuide(f.pk)}<div class="svg-wrap">${svg}</div>
       <h4>分床计划</h4>
       <div class="table-wrap"><table class="grid ct lays"><thead><tr><th>床次</th><th class="r">每床层数</th><th class="r">出套数</th><th class="r">用布</th></tr></thead><tbody>
       ${layGroups(f).map((g) => `<tr><td>${g.label}</td><td class="r mono">${g.plies} 层${g.n > 1 ? ' × ' + g.n : ''}</td><td class="r mono">${g.sets * g.n} 套</td><td class="r mono">${fmt(g.m * g.n, 1)} 米</td></tr>`).join('')}
@@ -475,7 +495,7 @@
     const P = cutCompute();
     const q = $('#cutQty');
     if (q) q.placeholder = String(R.pkg.qty);
-    out('cutTitle', '· ' + esc(S.product.type === 'irregular' ? outlineSpec() : S.name || T.TYPES[S.product.type].name));
+    out('cutTitle', '· ' + esc(S.product.type === 'irregular' ? outlineSpec() : productionName()));
     out('cutQtyNote', `生产 ${P.qty} 件${pos(S.cut.qty) >= 1 ? '' : '（跟随核价的产品总数量，可在上面改）'}，加 ${P.spare}% 备品共 ${P.sets} 套。`);
     const sp = S.cut.showPrice;
     const fabAmt = P.fabrics.reduce((s, f) => s + (f.amount || 0), 0), reqAmt = P.req.reduce((s, r) => s + r.amount, 0);
@@ -523,7 +543,7 @@
     const t = T.TYPES[S.product.type];
     return `<div class="doc cutdoc"><h1>下 料 单</h1>
       <table class="kv"><tr><th>款式</th><td>${esc(productionName())}</td><th>日期</th><td>${new Date().toLocaleDateString('zh-CN')}</td></tr>
-      <tr><th>尺寸</th><td>${esc(S.product.type === 'irregular' ? outlineSpec() : SC.caption(S.product.type, S.product.params[S.product.type], t.name))}</td><th>数量</th><td>${P.qty} 件（含 ${P.spare}% 备品共 ${P.sets} 套）</td></tr>
+      <tr><th>尺寸</th><td>${esc(productionSpec())}</td><th>数量</th><td>${P.qty} 件（含 ${P.spare}% 备品共 ${P.sets} 套）</td></tr>
       <tr><th>裁床</th><td>${pos(S.cut.bedM)} 米，每床最多 ${P.maxPly} 层</td><th>合计</th><td>面料 ${fmt(P.totalM, 1)} 米${P.rolls ? ` / ${P.rolls} 卷` : ''}，裁片 ${P.piecesTotal} 片，${P.lays} 床</td></tr></table>
       ${P.fabrics.map((f, i) => cutFabricHtml(f, i, { print: true, hidePrice:combined })).join('')}
 
@@ -533,14 +553,18 @@
   function cutXlsx() {
     const P = cutCompute(), sp = S.cut.showPrice;
     const H = (v) => ({ v, s: 1 }), M = (v) => ({ v: r2(v), s: 2 });
-    const rows = [[{ v: '下料表', s: 5 }], ['款式', S.name], ['尺寸', S.product.type === 'irregular' ? outlineSpec() : SC.caption(S.product.type, S.product.params[S.product.type], T.TYPES[S.product.type].name)],
+    const rows = [[{ v: '下料表', s: 5 }], ['款式', productionName()], ['尺寸', productionSpec()],
       ['生产数量', `${P.qty} 件，备品 ${P.spare}%，共 ${P.sets} 套`], ['裁床', `${pos(S.cut.bedM)} 米，每床最多 ${P.maxPly} 层，每层余量 ${pos(S.cut.plyLoss)} cm`],
       ['面料合计', `${r2(P.totalM)} 米${P.rolls ? `，${P.rolls} 卷` : ''}`], []];
     P.fabrics.forEach((f) => {
       if (f.failed) return;
       rows.push([H(fabricLabel(f.fabric)), `门幅 ${pos(f.fabric.width)}cm，一床排 ${f.k} 套，每层 ${r2(f.plyCm / 100)} 米`]);
-      rows.push([H('编号'), H('裁片'), H('下料长 cm'), H('下料宽 cm'), H('纹路'), H('每套'), H('每床每层'), H('需要'), H('实裁')]);
-      f.rows.forEach((r) => rows.push([r.code, r.name + (r.split ? `（拆 ${r.split} 片）` : ''), r2(r.cutA), r2(r.cutB), r.grain, r.perSet, r.perMarker, r.need, r.cut]));
+      rows.push([H('编号'), H('裁片'), H('备料经向 cm'), H('备料纬向 cm'), H('纹路'), H('每套'), H('每床每层'), H('需要'), H('实裁')]);
+      f.rows.forEach(r=>rows.push([r.code,r.name+(r.split?`（拆 ${r.split} 片）`:''),
+        ...['a','b'].map(key=>r.sizes.length===1?r2(r.sizes[0][key]):r.sizes.map(z=>r2(z[key])+'×'+z.count+'片/层').join(' / ')),
+        r.grain,r.perSet,r.perMarker,r.need,r.cut]));
+      rows.push(['备料占布率',pct(f.pk.utilization),'净片占布率',pct(f.pk.netRatio)]);
+      rows.push(['备料说明','按矩形备料，异形及圆片按净轮廓另留缝份修裁。混排尺寸按每层片数列示。']);
       rows.push([H('床次'), H('每床层数'), H('出套数'), H('用布 米')]);
       layGroups(f).forEach((g) => rows.push([`${g.label}${g.n > 1 ? `（${g.n} 床）` : ''}`, g.n > 1 ? `各 ${g.plies}` : g.plies, g.sets * g.n, r2(g.m * g.n)]));
       rows.push(['合计', f.plies, f.cutSets, r2(f.totalM)]);
@@ -550,7 +574,7 @@
     });
     rows.push([H('辅料与包材'), H('名称'), H('规格'), H('单件用量'), H('领料数量'), H('单位')].concat(sp ? [H('单价'), H('金额')] : []));
     P.req.forEach((r) => rows.push([r.kind, r.name, r.spec || '', r.name === '外箱' ? '' : r2(r.per), r.qty, r.unit].concat(sp ? [M(r.price), M(r.amount)] : [])));
-    return { name: '下料表', cols: [14, 26, 12, 12, 16, 8, 10, 10, 10], rows };
+    return { name: '下料表', cols: [14, 38, 38, 38, 22, 8, 12, 10, 10], rows };
   }
 
   function renderFabricOutputs() {
@@ -571,12 +595,12 @@
     const per = S.nest > 1 ? `（${S.nest} 件同床，唛架 ${fmt(p.length / 100, 2)} 米）` : '';
     $('#packStats').innerHTML = [
       ['单件用布', `${fmt(p.perUnitM, 3)} 米`, per],
-      ['门幅利用率', pct(p.utilization), `边角损耗 ${pct(1 - p.utilization)}`],
+      ['备料占布率', pct(p.utilization), `净片占布 ${pct(p.netRatio)}（含折边）`],
       ['该面料成本', cny(F.cost), `${cny(F.price)}/米`],
       ['每件下料', `${p.panelsPerSet} 片`, `门幅 ${p.width}cm，可用 ${cm(p.usable)}cm`],
-      ['面料净重', `${Math.round(F.weightG)} g`, '按净面积 × 克重'],
+      ['面料净重', `${Math.round(F.weightG)} g`, '估重含折边，不含缝份'],
     ].map((s) => `<div><span>${s[0]}</span><b>${s[1]}</b><em>${s[2]}</em></div>`).join('');
-    $('#packSvg').innerHTML = packSvg(p);
+    $('#packSvg').innerHTML = patternGuide(p)+packSvg(p);
     const warns = p.warnings.map((w) => `<div class="alert warn">${esc(w)}</div>`);
     const notes = [];
     if (S.nest === 1 && p.perUnitM < 1.5 && p.utilization < 0.88)
@@ -606,6 +630,44 @@
     if (k) { if (e.target.open) tipsOpen.add(k); else tipsOpen.delete(k); }
   }, true);
 
+  // Draw in net centimetres, then project into the placed blank. Seam margins
+  // belong to each split panel. A folded bottom replaces its final seam.
+  function patternInk(pc,r,x,y,w,h,color){
+    const s=pos(pc.seam),L=pos(pc.l),W=pos(pc.w);
+    const [index,count]=(r.panel||'1/1').split('/').map(Number);
+    const along=r.rot?W:L,across=r.rot?L:W;
+    const span=(across-(pc.hemmed&&!r.rot?s:0))/count;
+    const A=along+(pc.hemmed&&r.rot?1:2)*s,B=span+2*s;
+    if(!(A>0&&B>0&&L>0&&W>0))return '';
+    const pattern=pc.pattern;
+    const mirror=pattern?.mirror && r.copy%2;
+    const map=([a,b])=>{
+      let u=a*L/pattern.l,v=b*W/pattern.w;
+      if(mirror)u=L-u;
+      return (r.rot?[v,L-u]:[u,v]).map(r2).join(',');
+    };
+    const style='fill="'+color+'" stroke="#0f766e" stroke-width="1.25" vector-effect="non-scaling-stroke"';
+    const ink=pc.shape==='circle'
+      ? `<ellipse cx="${along/2}" cy="${across/2}" rx="${along/2}" ry="${across/2}" ${style}/>`
+      : pattern?.outline
+      ? `<polygon points="${pattern.outline.map(map).join(' ')}" ${style}/>`
+      : `<rect width="${along}" height="${across}" fill="${color}" stroke="#64748b" stroke-width=".65" stroke-dasharray="3 2" vector-effect="non-scaling-stroke"/>`;
+    return `<svg class="netPattern" x="${x+w*s/A}" y="${y+h*s/B}" width="${w*along/A}" height="${h*(span+(index===count&&pc.hemmed&&!r.rot?s:0))/B}" viewBox="0 ${(index-1)*span} ${along} ${span+(index===count&&pc.hemmed&&!r.rot?s:0)}" preserveAspectRatio="none" overflow="hidden">${ink}</svg>`;
+  }
+  function patternGuide(p){
+    const parts=S.pieces.filter(pc=>pc.fabric===p.fabricId && +pc.qty>0 && +pc.l>0 && +pc.w>0 && (pc.pattern?.outline||pc.shape==='circle'));
+    if(!parts.length)return '';
+    return `<div class="patternGuide"><strong>单件修裁示意</strong> · 净形示意，外框为备料范围。按矩形排料，修裁时另留缝份，不可直接按图放样。
+      <div style="display:flex;flex-wrap:wrap;gap:12px;margin:8px 0">${parts.map(pc=>{
+        const k=Math.min(136/pos(pc.l),92/pos(pc.w));
+        const w=pos(pc.l)*k,h=pos(pc.w)*k;
+        const shape={...pc,pattern:pc.pattern,seam:0};
+        const area=PK.netPieceArea(pc);
+        return `<div style="font-size:12px;text-align:center;width:155px;break-inside:avoid"><svg width="154" height="104" viewBox="0 0 154 104"><rect x="${77-w/2}" y="${52-h/2}" width="${w}" height="${h}" stroke="#94a3b8" stroke-dasharray="3 3" fill="#f1f5f9"/>${patternInk(shape,{},77-w/2,52-h/2,w,h,'#99e4d5')}</svg>
+        ${esc(pc.name.split('（')[0])} × ${pc.qty}${pc.pattern?.mirror?' · 左右对称':''}<br>${pc.l} × ${pc.w} cm<br>每片 ${fmt(area/10000,3)} m² · 缝份 ${pos(pc.seam)} cm</div>`;
+      }).join('')}</div></div>`;
+  }
+
   function packSvg(p, o = {}) {
     if (!p.placements.length) return '<p class="muted pad">没有可排的裁片。</p>';
     const host = o.host || $('#packSvg');
@@ -631,14 +693,14 @@
     p.placements.forEach((r) => {
       const x = X(r.x), y = Y(r.y), w = r.a * k, h = r.b * k;
       const pc = S.pieces.find((q) => q.id === r.id);
-      const seam = pc ? pos(pc.seam) * k : 0;
-      s += `<g><title>${esc(r.name)} ${r.panel ? '拼接 ' + r.panel + ' ' : ''}下料 ${cm(r.a)}×${cm(r.b)}cm${r.rot ? '（旋转 90°）' : ''}</title>`;
-      s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill(r.id)}" stroke="#334155" stroke-width="0.8"/>`;
-      if (r.shape === 'circle' && !r.panel) s += `<ellipse cx="${x + w / 2}" cy="${y + h / 2}" rx="${w / 2 - seam}" ry="${h / 2 - seam}" fill="none" stroke="#0f766e" stroke-dasharray="3 2"/>`;
-      else if (seam > 1.5 && w > 2 * seam && h > 2 * seam) s += `<rect x="${x + seam}" y="${y + seam}" width="${w - (pc?.hemmed && r.rot ? 1 : 2) * seam}" height="${h - (pc?.hemmed && !r.rot ? 1 : 2) * seam}" fill="none" stroke="#64748b" stroke-width="0.6" stroke-dasharray="3 2"/>`;
+      const shaped=pc?.shape==='circle'||pc?.pattern?.outline;
+      s += `<g><title>${esc(r.name)} ${r.panel ? '拼接 ' + r.panel + ' ' : ''}备料 ${cm(r.a)}×${cm(r.b)}cm${r.rot ? '（旋转 90°）' : ''}</title>`;
+      s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${shaped?'#f1f5f9':fill(r.id)}" stroke="#334155" stroke-width="0.8"/>`;
+      if(pc)s+=patternInk(pc,r,x,y,w,h,fill(r.id));
       if (w > 46 && h > 22) {
         const fs = Math.max(9, Math.min(13, Math.min(w / 9, h / 3.2)));
-        const label = codes ? `${codes[r.id] || ''} ${r.name}` : r.name;
+        const short=shaped?r.name.split('（')[0]:r.name;
+        const label = codes ? `${codes[r.id] || ''} ${short}` : short;
         const name = label.length > Math.floor(w / fs) ? label.slice(0, Math.max(2, Math.floor(w / fs) - 1)) + '…' : label;
         s += `<text x="${x + w / 2}" y="${y + h / 2 - (h > 40 ? 3 : -3)}" font-size="${fs}" fill="#0f172a" text-anchor="middle">${esc(name)}${r.panel ? ' ' + r.panel : ''}</text>`;
         if (h > 40) s += `<text x="${x + w / 2}" y="${y + h / 2 + fs}" font-size="${fs - 2}" fill="#475569" text-anchor="middle">${cm(r.a)}×${cm(r.b)}${r.rot ? ' ↻' : ''}</text>`;
@@ -648,7 +710,7 @@
     s += `<line x1="${X(p.markerLen)}" y1="${padT - 2}" x2="${X(p.markerLen)}" y2="${padT + Wc * k + 2}" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="5 3"/>`;
     s += `</svg>`;
     if (o.bare) return s;
-    return s + `<div class="legend muted small">斜线 = 余料（含布边）；虚线框 = 缝份线；↻ = 旋转 90°；红线 = 断布位置。鼠标悬停看裁片详情。</div>`;
+    return s + `<div class="legend muted small">绿线为净轮廓，灰底为修裁及缝份预留，斜线为未排区域（含布边）；↻ = 旋转 90°；红线 = 断布位置。鼠标悬停看裁片详情。</div>`;
   }
 
   /* ---------------- 跨境面板 ---------------- */
@@ -724,7 +786,7 @@
     return [
       '你是跨境电商选品与定价顾问。请根据下面的产品和核算数据，联网查看竞品链接和同类热销商品，给出分析。',
       '',
-      `【产品】${S.name || t.name}（${t.name}）；尺寸：${dims}`,
+      `【产品】${productionName()}（${t.name}）；尺寸：${dims}`,
       `【面料】${S.fabrics.map((f) => `${fabricLabel(f)}（门幅 ${f.width}cm，${f.gsm}g/㎡，¥${f.price}/米）`).join('；')}`,
       `【辅料】${S.accessories.filter((a) => a.on).map((a) => a.name).join('、') || '无'}`,
       `【成本】出厂总成本 ¥${c.cost.toFixed(2)}，${S.pricing.plainRate}% 普票价 ¥${c.plain.toFixed(2)}（$${c.usd.plain.toFixed(2)}），含税含运价 ¥${c.vat.toFixed(2)}（$${c.usd.vat.toFixed(2)}），汇率 ${c.fx}`,
@@ -1198,11 +1260,13 @@
   }, 400);
   // 批量识别结果以当前方案为模板，方案改动后稍后重算
   const refreshBatch = debounce(() => { if (B.length) renderBatch(); }, 800);
+  let pending=false;
   function recompute(now) {
+    pending=!now;
     if (now) { compute(); renderOutputs(); autosave(); refreshBatch(); return; }
     schedule();
   }
-  const schedule = debounce(() => { compute(); renderOutputs(); autosave(); refreshBatch(); }, 120);
+  const schedule = debounce(() => { if(pending)recompute(true); }, 120);
 
   /* ---------------- 事件 ---------------- */
   function readVal(el) {
@@ -1309,6 +1373,8 @@
       recompute(true);
       return;
     }
+    // Flush deferred edits before switching to reports or printing/exporting.
+    if(pending && (d.view || d.step || /^(print-|do-print-|cut-xlsx|xlsx)/.test(d.act||'')))recompute(true);
     if (d.view) { $$('.menu-list').forEach((m) => (m.hidden = true)); setView(d.view); return; }
     if (d.step) {
       if (S.ui.view !== 'price') setView('price');
@@ -1448,7 +1514,7 @@
       case 'print-both': $$('.menu-list').forEach(m=>m.hidden=true); printDoc(d.act.slice(6)); break;
       case 'print-cut': $$('.menu-list').forEach((m) => (m.hidden = true)); printDoc('cut'); break;
       case 'cut-xlsx':
-        U.download(`${S.name || '方案'}-下料表-${new Date().toISOString().slice(0, 10)}.xlsx`, XLSX.build([cutXlsx()]));
+        U.download(`${productionName()}-下料表-${new Date().toISOString().slice(0, 10)}.xlsx`, XLSX.build([cutXlsx()]));
         toast('已导出下料表'); break;
     }
   });
@@ -1570,13 +1636,13 @@
   function exportXlsx() {
     const c = R.cost, P = S.pricing, A = R.market;
     const t = T.TYPES[S.product.type], p = S.product.params[S.product.type];
-    const dims = S.product.type === 'irregular' ? outlineSpec() : t.fields.filter((f) => p[f[0]] != null).map((f) => `${f[1]} ${p[f[0]]}cm`).join('；');
+    const dims = family(S.product.type)==='irregular' ? productionSpec() : t.fields.filter((f) => p[f[0]] != null).map((f) => `${f[1]} ${p[f[0]]}cm`).join('；');
     const H = (v) => ({ v, s: 1 }), M = (v) => ({ v: r2(v), s: 2 }), MB = (v) => ({ v: r2(v), s: 4 }), PC = (v) => ({ v, s: 3 });
     const today = new Date().toLocaleDateString('zh-CN');
 
     const cost = [
-      [{ v: '成本核算表', s: 5 }], ['方案', S.name], ['款式', t.name], ['尺寸', dims], ['日期', today], [],
-      [H('面料'), H('门幅 cm'), H('单价 元/米'), H('单件用布 米'), H('利用率'), H('成本 元')],
+      [{ v: '成本核算表', s: 5 }], ['方案', productionName()], ['款式', t.name], ['尺寸', dims], ['日期', today], [],
+      [H('面料'), H('门幅 cm'), H('单价 元/米'), H('单件用布 米'), H('备料占布率'), H('成本 元')],
       ...R.fabrics.filter((f) => f.pieces).map((f) => [f.name, getFab(f.id).width, M(f.price), { v: Math.round(f.pack.perUnitM * 1000) / 1000 }, PC(f.pack.utilization), M(f.cost)]),
       [], [H('辅料'), H('规格'), H('单价'), H('单位'), H('用量'), H('小计')],
       ...S.accessories.filter((a) => a.on).map((a) => { const r = R.accRows[S.accessories.indexOf(a)]; return [a.name, a.spec, M(a.price), a.unit, r.usage, M(r.sub)]; }),
@@ -1584,7 +1650,7 @@
       ...S.processes.filter((x) => x.on).map((x) => [x.name, x.cat, PR.PROC_MODES[x.mode].label, M(x.rate), x.mode === 'amort' ? pos(P.orderQty) : x.qty, M(R.procRows[S.processes.indexOf(x)].sub)]),
       [], [H('包装与装箱'), H('尺寸 cm'), H('重量'), H('单价 元'), H('件/箱'), H('单件 元')],
       [S.packaging.unit.kind || '单品包装', `${pos(S.packaging.unit.L)}×${pos(S.packaging.unit.W)}×${pos(S.packaging.unit.H)}`, `${pos(S.packaging.unit.g)} g`, M(pos(S.packaging.unit.price)), 1, M(pos(S.packaging.unit.price))],
-      ['外箱', `外径 ${R.pkg.outer.join('×')}`, `毛重 ${r2(R.pkg.grossKg)} kg`, M(pos(S.packaging.carton.price)), R.pkg.perCtn, M(R.pkg.perCtn ? pos(S.packaging.carton.price) / R.pkg.perCtn : 0)],
+      ['外箱', `外径 ${R.pkg.outer.join('×')}`, `毛重 ${r2(R.pkg.grossKg)} kg`, M(pos(S.packaging.carton.price)), R.pkg.perCtn, M(R.pkg.cartonShare)],
       [`产品总数量 ${R.pkg.qty} 件`, `共 ${R.pkg.cartons} 箱`, `总毛重 ${r2(R.pkg.totalKg)} kg`, `总体积 ${Math.round(R.pkg.totalCbm * 1000) / 1000} m³`, '', S.packaging.include ? M(c.packCost) : '未计入'],
       [], [H('核价'), '', '', '', '', H('金额 元')],
       ['面料合计', '', '', '', '', M(c.fabricCost)], ['辅料合计', '', '', '', '', M(c.accCost)], ['加工人工合计', '', '', '', '', M(c.procCost)], ['包装', '', '', '', '', M(c.packCost)],
@@ -1599,8 +1665,9 @@
       [`${P.plainRate}% 普票总额`, '', '', '', '', MB(R.order.plain)], [`${P.vatRate}% 含税 + 运费总额`, '', '', '', '', MB(R.order.vat)],
     ];
     const pieces = [
-      [H('裁片'), H('面料'), H('经向净长'), H('纬向净宽'), H('缝份'), H('数量'), H('下料长'), H('下料宽'), H('来源')],
-      ...S.pieces.map((x) => [x.name, fabricLabel(getFab(x.fabric)), x.l, x.w, x.seam, x.qty, r2(pos(x.l) + 2 * pos(x.seam)), r2(PK.cutWidth(x)), x.tpl ? (x.locked ? '模板·已手改' : '模板') : '自定义']),
+      [H('裁片'), H('面料'), H('经向净长'), H('纬向净宽'), H('缝份'), H('数量'), H('缩水前备料长'), H('缩水前备料宽'), H('来源'), H('每片净面积 m²'), H('修裁说明')],
+      ...S.pieces.map((x) => [x.name, fabricLabel(getFab(x.fabric)), x.l, x.w, x.seam, x.qty, r2(pos(x.l) + 2 * pos(x.seam)), r2(PK.cutWidth(x)), x.tpl ? (x.locked ? '模板·已手改' : '模板') : '自定义',
+        PK.netPieceArea(x)/10000,x.shape==='circle'?'按圆片修裁':x.pattern?.outline?(x.pattern.mirror?'左右对称修裁':'按轮廓修裁'):'矩形']),
     ];
     const quote = quoteRows().map((r) => r.map((v, i) => (i === 0 && r.length > 1 && typeof v === 'string' ? H(v) : v)));
     const mk = [
@@ -1613,21 +1680,21 @@
     const blob = XLSX.build([
       { name: '成本核算表', cols: [30, 28, 12, 12, 10, 14], rows: cost },
       { name: '对外报价单', cols: [18, 46], rows: quote },
-      { name: '裁片明细', cols: [22, 22, 10, 10, 8, 8, 10, 10, 12], rows: pieces },
+      { name: '裁片明细', cols: [38, 24, 12, 12, 8, 8, 18, 18, 16, 20, 24], rows: pieces },
       cutXlsx(),
       { name: '跨境测算', cols: [28, 14, 10, 60], rows: mk },
     ]);
-    U.download(`${S.name || '核价方案'}-${new Date().toISOString().slice(0, 10)}.xlsx`, blob);
+    U.download(`${productionName()}-${new Date().toISOString().slice(0, 10)}.xlsx`, blob);
     toast('已导出 Excel：成本核算表、对外报价单、裁片明细、下料表、跨境测算');
   }
 
   function quoteRows() {
     const c = R.cost, P = S.pricing, m = S.meta, t = T.TYPES[S.product.type], p = S.product.params[S.product.type];
-    const dims = S.product.type === 'irregular' ? outlineSpec() : t.fields.filter((f) => ['L', 'W', 'H', 'D'].includes(f[0]) && p[f[0]] != null && !(S.product.type === 'square' && p.mode === 'flat' && f[0] === 'H'))
+    const dims = family(S.product.type)==='irregular' ? productionSpec() : t.fields.filter((f) => ['L', 'W', 'H', 'D'].includes(f[0]) && p[f[0]] != null && !(S.product.type === 'square' && p.mode === 'flat' && f[0] === 'H'))
       .map((f) => `${f[1].replace(/（.*）/, '')} ${p[f[0]]}`).join(' × ') + ' cm';
     const rows = [
       ['报 价 单'], ['报价单号', m.quoteNo || ''], ['客户', m.customer || ''], ['日期', new Date().toLocaleDateString('zh-CN')], [],
-      ['品名', S.name || t.name], ['款式', t.name], ['成品尺寸', dims],
+      ['品名', productionName()], ['款式', t.name], ['成品尺寸', dims],
       ['面料', S.fabrics.filter((f) => S.pieces.some((x) => x.fabric === f.id)).map(fabricLabel).join(' / ')],
       ['主要辅料', S.accessories.filter((a) => a.on).map((a) => a.name).join('、') || '—'],
       ['数量', `${R.pkg.qty} 件`],
@@ -1658,13 +1725,13 @@
         <p class="sign">报价方（盖章）：＿＿＿＿＿＿＿　　　客户确认：＿＿＿＿＿＿＿</p></div>`;
     } else {
       const t = T.TYPES[S.product.type];
-      h = `<div class="doc"><h1>成本核算表</h1><p>${esc(S.name)} · ${t.name} · ${new Date().toLocaleDateString('zh-CN')} · 数量 ${R.pkg.qty} 件</p>
-        <div class="schemp">${$('#schemSvg').innerHTML}<div>${esc(S.product.type === 'irregular' ? outlineSpec() : SC.caption(S.product.type, S.product.params[S.product.type], t.name))}</div></div>
-        <h2>面料</h2><table><tr><th>面料</th><th>门幅</th><th>单价</th><th>单件用布</th><th>利用率</th><th>成本</th></tr>
+      h = `<div class="doc"><h1>成本核算表</h1><p>${esc(productionName())} · ${t.name} · ${new Date().toLocaleDateString('zh-CN')} · 数量 ${R.pkg.qty} 件</p>
+        <div class="schemp">${$('#schemSvg').innerHTML}<div>${esc(productionSpec())}</div></div>
+        <h2>面料</h2><table><tr><th>面料</th><th>门幅</th><th>单价</th><th>单件用布</th><th>备料占布率</th><th>成本</th></tr>
         ${R.fabrics.filter((f) => f.pieces).map((f) => `<tr><td>${esc(f.name)}</td><td>${getFab(f.id).width}cm</td><td>${cny(f.price)}</td><td>${fmt(f.pack.perUnitM, 3)} 米</td><td>${pct(f.pack.utilization)}</td><td>${cny(f.cost)}</td></tr>`).join('')}</table>
-        <h2>裁片</h2><table><tr><th>裁片</th><th>面料</th><th>净尺寸</th><th>缝份</th><th>数量</th><th>下料尺寸</th></tr>
+        <h2>裁片</h2><table><tr><th>裁片</th><th>面料</th><th>净尺寸</th><th>缝份</th><th>数量</th><th>缩水前备料尺寸</th></tr>
         ${S.pieces.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(fabricLabel(getFab(x.fabric)))}</td><td>${x.l}×${x.w}</td><td>${x.seam}</td><td>${x.qty}</td><td>${r2(pos(x.l) + 2 * pos(x.seam))}×${r2(PK.cutWidth(x))}</td></tr>`).join('')}</table>
-        <div class="svgp">${$('#packSvg').innerHTML}</div>
+        ${R.fabrics.filter(f=>f.pieces).map(f=>`<div class="svgp">${esc(f.name)}${patternGuide(f.pack)}${packSvg(f.pack,{width:640,fabric:getFab(f.id)})}</div>`).join('')}
         <h2>辅料</h2><table><tr><th>辅料</th><th>规格</th><th>单价</th><th>用量</th><th>小计</th></tr>
         ${S.accessories.filter((a) => a.on).map((a) => { const r = R.accRows[S.accessories.indexOf(a)]; return `<tr><td>${esc(a.name)}</td><td>${esc(a.spec)}</td><td>${cny(a.price)}/${a.unit}</td><td>${r.usage}</td><td>${cny(r.sub)}</td></tr>`; }).join('')}</table>
         <h2>工序</h2><table><tr><th>工序</th><th>计价</th><th>费率</th><th>单件</th></tr>
@@ -1793,7 +1860,7 @@
   }
   function shapePreview(it){
     if(it.type==='profile') return '<div style="width:122px">'+Sections.svg(it)+'</div><small>'+(Sections.valid(it.sections)?'分段估算 · 请逐段核实':'暂按外接尺寸估算 · 请编辑截面')+'</small>';
-    if(it.type==='custom')return '<small>按外接矩形初估，载入后请编辑坐标与曲线。</small>';
+    if(it.type==='custom')return '<small>按外接矩形初估，载入后请在平面图调整轮廓。</small>';
     if(it.type==='irregular') return '<small>按 T 型核价，请补全横梁和竖身尺寸，左伸留空按 0。</small>';
     if(it.type!=='chair') return '';
     return '<div style="width:122px">'+window.chairSVG(it)+'</div><small>'+(!pos(it.F)?'前高暂估 '+T.front(it)+' cm（后高 × 65%）':'前高已填写')+'</small>';
@@ -1878,7 +1945,7 @@
   function batchXlsx() {
     const H = (v) => ({ v, s: 1 }), M = (v) => ({ v: r2(v), s: 2 }), MB = (v) => ({ v: r2(v), s: 4 });
     const P = S.pricing;
-    const rows = [[{ v: '批量核价表', s: 5 }], ['模板方案', S.name || ''], ['日期', new Date().toLocaleDateString('zh-CN')], ['汇率', `1 USD = ${P.usdRate} RMB`], [],
+    const rows = [[{ v: '批量核价表', s: 5 }], ['模板方案', productionName()], ['日期', new Date().toLocaleDateString('zh-CN')], ['汇率', `1 USD = ${P.usdRate} RMB`], [],
       [H('#'), H('品名'), H('款式'), H('成品尺寸 cm'), H('数量'), H('单件用布 m'), H('出厂成本'), H(`${P.plainRate}% 普票单价`), H(`${P.vatRate}% 含税含运单价`), H('普票单价 USD'), H('普票总额'), H('含税含运总额'), H('每箱件数'), H('箱数'), H('来源'), H('备注')]];
     B.forEach((it, i) => {
       const rc = rowCalc(it);

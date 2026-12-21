@@ -62,7 +62,8 @@
     const qty = Math.max(1, Math.floor(pos(orderQty, 1)));
     const cartons = perCtn > 0 ? Math.ceil(qty / perCtn) : 0;
     const lastCtn = perCtn > 0 ? qty - (cartons - 1) * perCtn : 0;
-    const perUnitCost = pos(U.price) + (perCtn > 0 ? pos(C.price) / perCtn : 0);
+    const cartonShare = cartons * pos(C.price) / qty;
+    const perUnitCost = pos(U.price) + cartonShare;
     const fillRate = perCtn > 0 && inner.every((v) => v > 0) ? Math.min(1, (perCtn * u[0] * u[1] * u[2]) / (inner[0] * inner[1] * inner[2])) : 0;
 
     const warnings = [];
@@ -80,7 +81,7 @@
     const containers = cbm > 0 && perCtn > 0 ? CONTAINERS.map(([k, v]) => ({ k, ctns: Math.floor(v / cbm), pcs: Math.floor(v / cbm) * perCtn })) : [];
 
     return {
-      u, inner, outer, measured:valid, auto, manual, perCtn, unitG, ctnKg, grossKg, cbm, qty, cartons, lastCtn, perUnitCost, fillRate,
+      u, inner, outer, measured:valid, auto, manual, perCtn, unitG, ctnKg, grossKg, cbm, qty, cartons, lastCtn, cartonShare, perUnitCost, fillRate,
       totalKg: cartons * ctnKg + qty * unitG / 1000, totalCbm: cartons * cbm, warnings, containers,
       suggest: suggest(u, perCtn, wall),
     };

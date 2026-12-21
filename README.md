@@ -1,7 +1,7 @@
 # 布艺算料核价与跨境选品
 
 面向布艺、箱包、家居罩类工厂和跨境卖家的单页工具：参数化裁片 → 多面料排料 → 辅料与工序 → 包装装箱 → 含税报价 → 跨境单件利润；还能从图片 / PDF 批量识别尺寸并核价。
-纯静态页面，无需安装和构建，数据只保存在本机浏览器。在线地址：<https://eesa2022.github.io/cross-border-pricing/>
+纯静态页面，无需安装和构建，数据只保存在本机浏览器。在线地址：<https://eesa2022.github.io/cross-border-pricing-preview/>
 
 需求文档见 [prd.md](prd.md)。Gemini 做的第一版保留在 [gemini-v1/](gemini-v1/)，便于对比；旧版存过的方案仍可在那里打开。
 
@@ -73,3 +73,5 @@ js/vision.js      图片 / PDF / 文字识别尺寸
 js/xlsx.js        无依赖 .xlsx 导出
 js/app.js         状态、渲染、交互、存储、打印
 ```
+
+罩类排料与核价复核见 [测试说明](tests/README.md)。

@@ -9,6 +9,10 @@
   const EPS = 1e-6;
 
   /* 一片裁片 → 可选摆放方向（含缝份、缩水），放不下门幅时自动拼接拆分 */
+  function netPieceArea(pc){
+    return pc.shape==='circle' ? Math.PI*pos(pc.l)*pos(pc.w)/4 :
+        pc.netArea && (!pc.locked || pc.matchesTemplate) ? pc.netArea : pos(pc.l)*pos(pc.w);
+  }
   function cutWidth(pc) {
     return pos(pc.w)+(pc.hemmed?1:2)*pos(pc.seam);
   }
@@ -127,7 +131,7 @@
     const U = width - pos(fabric.selvedge);
     const res = {
       fabricId: fabric.id, width, usable: U, sets, placements: [], warnings: [], splits: [],
-      length: 0, markerLen: 0, perUnitM: 0, utilization: 0, cutArea: 0, netArea: 0, panelsPerSet: 0,
+      length: 0, markerLen: 0, perUnitM: 0, utilization: 0, netRatio: 0, cutArea: 0, netArea: 0, panelsPerSet: 0,
     };
     if (U <= 0) { res.warnings.push('可用门幅为 0，请检查门幅和布边'); return res; }
 
@@ -138,12 +142,14 @@
       const ex = expandPiece(pc, fabric, U);
       if (ex.error) { res.warnings.push(`「${pc.name}」${ex.error}`); continue; }
       if (ex.split) res.splits.push({ id: pc.id, name: pc.name, panels: ex.panels });
-      const netArea = pc.netArea && !pc.locked ? pc.netArea : pc.shape === 'circle' ? Math.PI * Math.pow(pos(pc.l) / 2, 2) : pos(pc.l) * pos(pc.w);
+      const netArea = netPieceArea(pc);
+      if(pc.locked && !pc.matchesTemplate && pc.tpl)res.warnings.push('「'+pc.name+'」手改尺寸与模板不符，请核对或恢复模板。');
+      if(pc.shape==='circle' && +pc.l!==+pc.w)res.warnings.push('顶圆长宽不同，当前按椭圆估算，需复核侧围。');
       res.netArea += netArea * q;
       res.panelsPerSet += ex.panels * q;
       for (let k = 0; k < q * sets; k++) {
         for (let p = 0; p < ex.panels; p++) {
-          items.push({ pc, orients: ex.orients, panel: ex.split ? `${p + 1}/${ex.panels}` : '' });
+          items.push({ pc, copy:k%q, orients: ex.orients, panel: ex.split ? `${p + 1}/${ex.panels}` : '' });
         }
       }
     }
@@ -157,10 +163,11 @@
     res.perUnitM = res.length / sets / 100;
     res.placements = packed.placed.map((r) => ({
       x: r.x, y: r.y, a: r.a, b: r.b, id: r.it.pc.id, name: r.it.pc.name,
-      rot: r.o.rot, panel: r.it.panel, shape: r.it.pc.shape,
+      rot: r.o.rot, copy:r.it.copy, panel: r.it.panel, shape: r.it.pc.shape,
     }));
     res.cutArea = packed.placed.reduce((s, r) => s + r.a * r.b, 0) / sets;
     res.utilization = res.cutArea * sets / (width * res.length);
+    res.netRatio=res.netArea*sets/(width*res.length);
     res.splits.forEach((s) => res.warnings.push(`「${s.name}」超出门幅，已自动拆成 ${s.panels} 片拼接（每条拼缝两侧各加缝份）`));
     return res;
   }
@@ -194,7 +201,7 @@
 
         // 方案 A：减小尺寸（差 8cm 以内才提示）
         const need = cut - U / (k + 1);
-        if (need > 0.05 && need <= 8) {
+        if (need > 0.05 && need <= 8 && !pieces.some(p=>['round','irregular','profile','chair'].includes(p.tplType)||p.shape==='circle')) {
           const reduce = Math.ceil((need / kW) * 10 - 1e-6) / 10;
           const trial = pieces.map((p) => {
             if (pos(p.seam) !== s) return p;
@@ -229,5 +236,5 @@
     return size.concat(width);
   }
 
-  g.Packer = { cutWidth, packFabric, widthHints, expandPiece };
+  g.Packer = { netPieceArea, cutWidth, packFabric, widthHints, expandPiece };
 })(window);

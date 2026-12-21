@@ -91,7 +91,8 @@
         const m = g.Outline.measure(p);
         add('top', '异形顶面（外接矩形，按轮廓修裁）', m.width, m.height, 1);
         out[0].netArea = m.area;
-        if (H > 0) m.edges.forEach((length,i) => add('edge'+i, '侧围 '+(i+1)+'–'+((i+1)%m.edges.length+1), length, H+hem, 1));
+        out[0].outline = m.points.map(([x,y])=>[x-m.x,y-m.y]);
+        if (H > 0) m.edges.forEach((length,i) => add('edge'+i, (m.segments?.[i]?.ctrl?'弧边侧围 ':'侧围 ')+(i+1)+'–'+((i+1)%m.edges.length+1), length, H+hem, 1));
         hints.binding = m.edges.reduce((sum,n)=>sum+n,0);
         break;
       }
@@ -109,7 +110,12 @@
         add('front','前幅',W,F+hem,1);
         add('back','后幅',W,H+hem,1);
         add('sides','梯形侧幅（对称修裁）',L,Math.max(F,H)+hem,2);
-        if (out.at(-1)?.key==='sides') out.at(-1).netArea=L*((F+H)/2+hem);
+        if (out.at(-1)?.key==='sides') {
+          const side=out.at(-1);
+          side.netArea=L*((F+H)/2+hem);
+          side.outline=[[0,side.w-F-hem],[L,side.w-H-hem],[L,side.w],[0,side.w]];
+          side.mirror=true;
+        }
         hints.binding=2*(L+W);
         break;
       }
