@@ -11,7 +11,9 @@
     const cross = ([x,y],[a,b],[c,d]) => (a-x)*(d-y)-(b-y)*(c-x);
     for (let i=0; i<n; i++) {
       const a=points[i], b=points[(i+1)%n];
-      if (!cross(a,b,points[(i+2)%n])) throw Error('请去掉同一直线上的多余顶点');
+      const next=points[(i+2)%n];
+      if (!cross(a,b,next) && (b[0]-a[0])*(next[0]-b[0])+(b[1]-a[1])*(next[1]-b[1])<=0)
+        throw Error('两条边重叠了，请移动这个点');
       for (let j=i+2; j<n; j++) {
         if (!i && j===n-1) continue;
         const c=points[j], d=points[(j+1)%n];

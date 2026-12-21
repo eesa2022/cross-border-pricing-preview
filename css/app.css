@@ -561,3 +561,46 @@ dialog::backdrop { background: rgba(15, 23, 42, .45); }
 #pointList button {min-width:36px;min-height:36px;border-radius:50%}
 #pointList button[aria-pressed=true],#schemSvg .selectedPoint circle {background:#0f766e;color:white;stroke:#fbbf24;stroke-width:2.5}
 #deletePoint {color:#b42318}
+
+/* Custom outline workspace */
+.m1-grid:has(.sketch) {grid-template-columns:minmax(0, 2fr) minmax(340px, 3fr)}
+.schem.sketch {width:100%;max-width:none;min-width:0;--drawHeight:clamp(310px,46vh,520px)}
+.sketch #schemSvg,.sketch:not(.preview3) :is(#solidBar,#shapeHint,.dimensionStage),.sketch.preview3 #drawing,.sketch.preview3 #drawTools .drawRow:nth-child(2),.sketch:not(.preview3) figcaption {display:none}
+.drawRow {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px}
+.sketch .btn,.sketch select {min-height:41px;padding:6px 10px;font-size:14px}
+.sketch .btn[aria-pressed=true],#finishDraw,#okDraw {background:#08766e;color:white;border-color:#08766e}
+#drawTools .drawRow:first-child button:not(:last-child) {flex:1}
+#drawTools .drawRow {margin-bottom:7px}
+#drawTools .drawRow:nth-child(2) button {flex:auto;min-width:0;padding:5px}
+#paper {background:radial-gradient(#dbe5eb 1px,transparent 1px) center/18px 18px white;border-radius:12px;border:1px solid #dee7ef;overflow:hidden}
+#canvasTop {height:var(--drawHeight);touch-action:none;user-select:none;-webkit-user-select:none}
+#canvasTop g {cursor:pointer}
+#canvasTop text {font:600 14px system-ui;text-anchor:middle}
+#drawMessage,#drawStats {font-size:13px;color:#486079;margin:8px 0}
+#drawSheet {padding:10px;border-radius:14px;background:white;box-shadow:0 -3px 14px #17334c10}
+#drawSheet .drawRow {margin-top:6px}
+#drawSheet label {flex:1;min-width:90px;font-size:12px;text-align:left}
+#drawSheet input {width:100%;font-size:16px;display:block;padding:6px;border:1px solid #c1d1d9;border-radius:6px}
+#dropNode {color:#b42318}
+#splitEdge {margin-top:6px}
+#drawMenu button {flex:auto;padding:5px}
+body:has(.largeDraw) {overflow:hidden}
+.schem.largeDraw {position:fixed;inset:0;z-index:9999;border:0;border-radius:0;overflow:auto;padding:max(10px,env(safe-area-inset-top)) 12px max(10px,env(safe-area-inset-bottom));--drawHeight:calc(100dvh - 235px)}
+.largeDraw:has(#drawSheet:not([hidden])) {--drawHeight:max(210px,calc(100dvh - 380px))}
+.largeDraw #solid svg {height:calc(100dvh - 210px)}
+@media(max-width:980px){
+ .m1-grid:has(.sketch){grid-template-columns:minmax(0,1fr);gap:8px}
+ .m1-grid:has(.sketch) #shapeNote,.m1-grid:has(.sketch) #shapeNote+p {display:none}
+ .m1-grid:has(.sketch) #params {gap:6px}
+ .sketch .btn {font-size:13px;min-height:42px}
+}
+@media(orientation:landscape) and (max-height:550px){
+ .largeDraw:not(.preview3) {display:grid;grid-template-columns: minmax(0,1fr) min(44%,335px);align-content:start;gap:4px 10px}
+ .largeDraw:not(.preview3) #drawing {display:contents}
+ .largeDraw:not(.preview3) #drawTools,.largeDraw #drawMessage,.largeDraw #drawSheet,.largeDraw #drawMenu {grid-column:2}
+ .largeDraw #paper {grid-row:1/6;grid-column:1;--drawHeight:calc(100dvh - 28px);align-self:start;position:sticky;top:0}
+ .largeDraw #drawStats {display:none}
+ .largeDraw #solid svg {height:calc(100dvh - 135px)}
+ .largeDraw .btn {min-height:36px;padding:4px}
+ .largeDraw #drawMessage {margin:0}
+}

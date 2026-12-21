@@ -128,11 +128,13 @@ window.CoverView = (() => {
     annotate(project);
   }
   function toggle() {
+    const custom=type==='irregular'&&params.mode==='custom';
+    if(custom)show=el.closest('.schem').classList.contains('preview3');
     el.hidden = !model || !show;
     dimensionButton.textContent=measurements?'隐藏尺寸':'显示尺寸';
     el.closest('.schem').classList.toggle('noMeasurements',!!model&&!measurements);
     flat.hidden = !!model && type!=='irregular';pages.hidden=true;
-    document.querySelector('#switchShape').hidden=type!=='irregular';
+    document.querySelector('#switchShape').hidden=custom||type!=='irregular';
     document.querySelector('#solidBar').hidden = !model;
     document.querySelector('#solidTools').hidden = el.hidden;
     document.querySelector('#switchShape').textContent = show?'收起 3D':'查看 3D 立体图';
@@ -140,7 +142,17 @@ window.CoverView = (() => {
     if (!el.hidden) paint();
   }
   document.querySelector('#switchShape').onclick=()=>{show=!show;toggle();};
+  const touches=new Map();
+  const span=()=>{
+    const [a,b]=touches.values();
+    return Math.hypot(a[0]-b[0],a[1]-b[1])||1;
+  };
   el.onpointerdown=e=>{
+    if(e.pointerType==='touch'&&editor.hidden){
+      el.setPointerCapture(e.pointerId);
+      touches.set(e.pointerId,[e.clientX,e.clientY]);
+      if(touches.size>1){drag=null;return;}
+    }
     if(drag||e.button!==0||!editor.hidden)return;
     el.setPointerCapture(e.pointerId);
     drag=[e.clientX,e.clientY,angle,tilt];
@@ -148,13 +160,22 @@ window.CoverView = (() => {
     drag.tag=e.target.closest('[data-dim]');
   };
   el.onpointerup=e=>{
+    touches.delete(e.pointerId);
     if(!drag||drag.pointer!==e.pointerId)return;
     const press=drag;
     drag=null;
     if(!press.moved&&press.tag)openDim(press.tag);
   };
-  el.onlostpointercapture=()=>drag=null;
+  el.onpointercancel=el.onlostpointercapture=e=>{
+    touches.delete(e.pointerId);
+    if(drag?.pointer===e.pointerId)drag=null;
+  };
   el.onpointermove=e=>{
+    if(touches.has(e.pointerId)){
+      const previous=touches.size===2?span():0;
+      touches.set(e.pointerId,[e.clientX,e.clientY]);
+      if(previous){scale(span()/previous);return;}
+    }
     if (!drag||drag.pointer!==e.pointerId) return;
     if(!drag.moved&&Math.hypot(e.clientX-drag[0],e.clientY-drag[1])<5)return;
     drag.moved=true;

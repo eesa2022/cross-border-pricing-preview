@@ -303,9 +303,11 @@
     $('#schemSvg').innerHTML = SC.render(type, p);
     if($('#pointList'))highlightPoint();
     window.CoverView(type,p,next=>{
+      if(drawing && type==='irregular' && p.mode==='custom')return drawing.apply3D(next);
       Object.assign(p,next);
       syncTemplate(S,false);renderParams();renderPieces();recompute(true);
     });
+    drawing?.refresh();
     out('schemCap', esc(SC.caption(type, p, T.TYPES[type].name)));
   }
 
@@ -757,7 +759,9 @@
         <b>${t.name}</b><span>${t.hint}</span></button>`).join('');
   }
 
+  let drawing;
   function renderParams() {
+    drawing?.destroy();drawing=null;
     const type = S.product.type, t = T.TYPES[type], p = S.product.params[type];
     const show = (cond) => {
       if (!cond) return true;
@@ -796,9 +800,10 @@
     if(type==='chair') h+='<p class="note wide">前高填 0 时暂按后高的 65% 估算。按直斜面打样，侧幅按矩形备料后对称修裁。请在正式报价前实测前高和靠背弧度。</p>';
     if (type === 'irregular') {
       if(p.mode==='custom')h+=`<div class="f wide">
+        <small id="unitAlert" style="color:#b45309"></small>
+        <details><summary>高级编辑 · 坐标与曲线</summary>
         <strong>选择顶点 · 与图中编号对应</strong>
         <div id="pointList"></div>
-        <small id="unitAlert" style="color:#b45309"></small>
         <div class="curveGrid">
           <label>横坐标 X（向右为正，cm）<input id="pointX" type="number" step="any"></label>
           <label>纵坐标 Y（向下为正，cm）<input id="pointY" type="number" step="any"></label>
@@ -806,7 +811,7 @@
           <div style="align-self:end"><button class="btn sm" id="deletePoint"></button> <button class="btn sm" id="undoShape" disabled>撤销上一步</button></div>
         </div>
         <small id="curveError" role="alert" style="color:#b42318"></small>
-        <p class="note">点编号选点，拖绿色点移动，拖直边上的 ＋ 加点。改边长时固定起点，移动下一点。删除后相邻两点用直线连接。</p>
+        <p class="note">点编号选点，拖绿色点移动，点直边上的 ＋ 加点。改边长时固定起点，移动下一点。删除后相邻两点用直线连接。</p>
         <details><summary>批量编辑坐标</summary>
         <p class="note">每行一个点，按编号从 1 开始填写 X, Y（cm）。增减行数会重置曲线。</p>
         <textarea id="coords" rows="5">${esc(p.coords.replaceAll(';','\n'))}</textarea>
@@ -819,7 +824,7 @@
           <label>控制点沿边偏移 cm<input type="number" step="any" id="shift"></label>
         </div>
         <small id="curveLength"></small>
-        <p class="note">拖橙色控制点调整曲线，弧高正负切换方向。圆弧最大为半圆，贝塞尔可左右偏移。</p></div>`;
+        <p class="note">拖橙色控制点调整曲线，弧高正负切换方向。圆弧最大为半圆，贝塞尔可左右偏移。</p></details></div>`;
       h += '<p class="note wide" id="shapeNote"></p><p class="note wide">顶面按外接矩形备料，沿轮廓修裁。侧围按相邻编号逐边生成，罩高填 0 可做平面盖布。</p>';
     }
     $('#params').innerHTML = h;
@@ -890,7 +895,7 @@
       return;
     }
     if(!$('#coords'))return;
-    const history=[], coords=$('#coords'), picker=$('#curveEdge'), kind=$('#curveKind');
+    const redo=[],history=[], coords=$('#coords'), picker=$('#curveEdge'), kind=$('#curveKind');
     const sag=$('#sag'), radius=$('#radius'), shift=$('#shift'), error=$('#curveError');
     const format=pts=>pts.map(pt=>pt.join(', ')).join('\n');
     const list=$('#pointList'), remove=$('#deletePoint');
@@ -966,17 +971,21 @@
       controls(state);
       window.CoverView(state);
     }
+    const snapshot=()=>({coords:p.coords,curves:clone(p.curves||[]),H:p.H});
     function changeOutline(changes,undo=false){
       try{
         const next={...p,...changes};
         const m=Outline.measure(next);
-        if(!undo)history.push({coords:p.coords,curves:clone(p.curves||[])});
+        if(!undo){history.push(snapshot());redo.length=0;}
         Object.assign(p,changes);
         if(document.activeElement!==coords || undo)coords.value=format(m.handles);
         error.textContent='';
         $('#undoShape').disabled=!history.length;
+        const height=$('[data-k="product.params.irregular.H"]');
+        if(height)height.value=p.H;
         controls(p);syncTemplate(S,false);renderPieces();recompute(true);
-      }catch(e){error.textContent=e.message;}
+        return true;
+      }catch(e){error.textContent=e.message;toast(e.message);return false;}
     }
     $('#applyCoords').onclick=()=>{
       try{
@@ -1003,7 +1012,12 @@
       el.oninput=e=>{if(el.value!=='')changeCurve(e);};
       el.onblur=()=>controls(p);
     }
-    $('#undoShape').onclick=()=>changeOutline(history.pop(),true);
+    function travel(from,to){
+      if(!from.length)return;
+      to.push(snapshot());changeOutline(from.pop(),true);
+    }
+    $('#undoShape').onclick=()=>travel(history,redo);
+    drawing=DrawingEditor(p,changeOutline,selectPoint,history,redo,travel);
     $('#restoreCoords').onclick=()=>{live(p);error.textContent='';};
     Outline.edit($('#schemSvg'),p,changeOutline,toast,live,selectPoint);
     controls(p);
