@@ -365,6 +365,7 @@ window.Workshop = function(api) {
   }
   function checks(st,r,p){
     const errors=[];
+    if(r.block)errors.push(r.block);
     if(!d.no?.trim()||!d.unit?.trim()||!d.name?.trim())errors.push('补齐订单号、款式和交付单位');
     const diff=differences(st);
     if(diff.length)errors.push('货单与方案不一致：'+diff.map(x=>x.label).join('、'));
@@ -386,12 +387,12 @@ window.Workshop = function(api) {
     return `${diff.length?`<div class="notice"><b>货单与方案不一致，请逐项选择</b>${diff.map(x=>`<p>${e(x.label)}：货单 ${e(x.order)} · 方案 ${e(x.plan)}<br>${x.fix?btn('use.order.'+x.k,'以货单为准'):''}${btn('use.plan.'+x.k,'以方案为准')}</p>`).join('')}</div>`:''}
 ${d.alerts?.length?'<p class="notice">请核实并写入核对结果：\n'+e(d.alerts.join('\n'))+'</p>':''}<p class="summary">${e(st.name)} · ${p.qty} ${e(d.unit)} · ${p.piecesTotal} 片 · ${r.pkg.cartons} 箱
 报价用布 ${r.order.fabricM.toFixed(2)} m · 生产备料 ${p.totalM.toFixed(2)} m（含备品及分床余量）
-预计成本 ${cny(r.order.cost)} · 普票总额 ${cny(r.order.plain)}</p>
+${r.block?e(r.block):'预计成本 '+cny(r.order.cost)+' · 普票总额 '+cny(r.order.plain)}</p>
 <p>${e(st.pieces.map(x=>x.name+' × '+x.qty).join('、'))}
 ${e(st.fabrics.map(f=>f.name+' '+(f.color||'')).join('、'))}
 </p>
 ${Object.keys(targets).map(g=>'<details><summary>'+groups[g][0]+'核对 · '+st[targets[g]].filter(a=>a.on).length+' 项</summary><p>'+e(st[targets[g]].filter(a=>a.on).map(a=>(d[g].some(x=>rowFor(st,g,x)===a)?'货单　':'方案　')+lineValue(st,g,a)).join('\n'))+'</p></details>').join('')}
-${versionDiff({order:d,st,cost:r.order.cost})}
+${r.block?'':versionDiff({order:d,st,cost:r.order.cost})}
 ${errors.length?'<p class="notice">'+e(errors.join(' · '))+'</p>':''}
 ${[1,2,3,4,5].map((i)=>`<button data-step="${i}">${['尺寸','裁片排料','辅料工序','装箱','报价'][i-1]}</button>`).join('')}
 <button data-view="cut">分床下料</button>${btn('freeze','确认生产版本',true)}`;

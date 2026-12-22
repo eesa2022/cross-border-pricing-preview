@@ -7,6 +7,7 @@
   const PROC_MODES = {
     unit: { label: '按件', rate: '元/件' },
     piece: { label: '按裁片数', rate: '元/片' },
+    seam: { label: '按车缝长度', rate: '元/米' },
     hourly: { label: '按工时', rate: '元/小时', qty: '分钟/件' },
     spot: { label: '按部位', rate: '元/处', qty: '处' },
     amort: { label: '总额分摊', rate: '总额 元', qty: '÷ 订单量' },
@@ -33,6 +34,7 @@
       let sub = 0;
       switch (p.mode) {
         case 'piece': sub = rate * ctx.panels; break;
+        case 'seam': sub = rate * pos(ctx.seamM); break;
         case 'hourly': sub = (qty / 60) * rate; break;
         case 'spot': sub = rate * qty; break;
         case 'amort': sub = rate / Math.max(1, pos(ctx.orderQty, 1)); break;

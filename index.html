@@ -58,6 +58,8 @@
 
 <div class="layout">
 <main class="left">
+  <div class="alert warn" id="legacyNote" hidden><b>旧方案</b>这个方案按旧规则保存，已保留原来的缝份、折边和裁片，请复核原报价，装箱与重量规则可能影响成本。改动款式或尺寸后裁片会按新规则（折边侧不再加缝份）重新生成。
+    <button class="btn ghost sm" data-act="rule-upgrade">升级为新规则</button></div>
 
   <!-- 第 1 步 -->
   <section class="card step" data-step="1">
@@ -146,8 +148,9 @@
     <details class="more">
       <summary>更多设置：核价单耗口径</summary>
       <div class="row-inline">
+        <label class="f inline"><span>单耗依据</span><select data-k="pricing.usageBasis" class="sel sm auto"><option value="plan">按下料表排床（推荐）</option><option value="nest">按同床件数</option></select></label>
         <label class="f inline"><span>按几件同床排料算单耗</span><span class="in sm"><input data-k="nest" type="number" min="1" max="30" step="1"><i>件</i></span></label>
-        <span class="muted small">默认 1 件单独排，偏保守。大货实际按裁床长度多件同床，在“下料表”里能看到实际用布。</span>
+        <span class="muted small">按下料表：用订单数量、裁床长度、每层余量排床，总米数除以交付量（含备品、整床余量）。损耗率仅填额外损耗，避免重复。按同床件数：只用左边的件数排一床，1 件偏保守。</span>
       </div>
     </details>
     <div class="step-nav"><button class="btn" data-step="1">← 上一步</button><button class="btn primary" data-step="3">下一步：辅料与工序 →</button></div>
@@ -189,7 +192,7 @@
       </table>
     </div>
     <div class="row-inline">
-      <button class="btn ghost sm" data-act="add-proc">+ 添加工序 / 费用</button>
+      <p class="muted small">新方案裁剪 0.30 元/片、车缝 0.45 元/米均为参考价，请按实调整。基础缝长按拼缝、折边和超幅拼接估算，口袋、拉链、打叉等特殊工序请另核。</p><button class="btn ghost sm" data-act="add-proc">+ 添加工序 / 费用</button>
       <label class="check"><input data-k="ui.hideOff" type="checkbox"> 隐藏未启用工序</label>
     </div>
     <div class="step-nav"><button class="btn" data-step="2">← 上一步</button><button class="btn primary" data-step="4">下一步：包装装箱 →</button></div>
@@ -309,7 +312,7 @@
   </section>
 </main>
 
-<aside class="right" id="aside">
+<aside class="right" id="aside"><div class="alert warn" hidden id="quoteBlock"></div>
   <div class="qty-row">
     <label class="f inline"><span>产品总数量</span><span class="in"><input data-k="pricing.orderQty" type="number" min="1" step="1"><i>件</i></span></label>
     <span class="muted small" data-o="qtyInfo"></span>
@@ -506,20 +509,20 @@
 <script src="js/util.js"></script>
 <script src="js/outline.js?v=touch1"></script>
 <script src="js/sections.js?v=pattern1"></script>
-<script src="js/templates.js?v=pattern1"></script>
+<script src="js/templates.js?v=production3"></script>
 <script src="js/schematic.js?v=section1"></script>
-<script src="js/packing.js?v=pattern1"></script>
+<script src="js/packing.js?v=production3"></script>
 <script src="js/dimensions.js?v=edges1"></script>
 <script src="js/solid.js?v=touch1"></script>
 <script src="js/vision.js?v=orders1"></script>
-<script src="js/packer.js?v=pattern1"></script>
-<script src="js/cutplan.js?v=pattern1"></script>
-<script src="js/pricing.js"></script>
+<script src="js/packer.js?v=production3"></script>
+<script src="js/cutplan.js?v=production3"></script>
+<script src="js/pricing.js?v=production3"></script>
 <script src="js/market.js"></script>
 <script src="js/xlsx.js"></script>
 <script src="js/drawing.js?v=arc2"></script>
 <link rel="stylesheet" href="css/workshop.css">
-<script src="js/workshop.js?v=order-review2"></script>
-<script src="js/app.js?v=order-review2"></script>
+<script src="js/workshop.js?v=production3"></script>
+<script src="js/app.js?v=production3"></script>
 </body>
 </html>

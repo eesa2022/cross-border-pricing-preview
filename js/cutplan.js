@@ -10,7 +10,7 @@
 
   function packCached(fabric, pcs, k) {
     const key = JSON.stringify([fabric.width, fabric.selvedge, fabric.shrinkL, fabric.shrinkW,
-      pcs.map((p) => [p.id, p.name, p.netArea, p.locked, p.matchesTemplate, p.l, p.w, p.hemmed, p.seam, p.qty, p.rotate, p.shape]), k]);
+      pcs.map((p) => [p.id, p.name, p.weightArea, p.netArea, p.locked, p.matchesTemplate, p.l, p.w, p.hemmed, p.flat, p.spliceSeam, p.seam, p.qty, p.rotate, p.shape]), k]);
     if (cache.has(key)) return cache.get(key);
     const r = PK.packFabric(Object.assign({}, fabric, { endLoss: 0 }), pcs, k);
     if (cache.size > 300) cache.clear();

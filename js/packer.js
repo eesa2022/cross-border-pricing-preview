@@ -10,14 +10,15 @@
 
   /* 一片裁片 → 可选摆放方向（含缝份、缩水），放不下门幅时自动拼接拆分 */
   function netPieceArea(pc){
+    if(pc.flat&&pc.weightArea&&(!pc.locked||pc.matchesTemplate))return pc.weightArea;
     return pc.shape==='circle' ? Math.PI*pos(pc.l)*pos(pc.w)/4 :
         pc.netArea && (!pc.locked || pc.matchesTemplate) ? pc.netArea : pos(pc.l)*pos(pc.w);
   }
   function cutWidth(pc) {
-    return pos(pc.w)+(pc.hemmed?1:2)*pos(pc.seam);
+    return pos(pc.w)+(pc.flat?0:pc.hemmed?1:2)*pos(pc.seam);
   }
   function expandPiece(pc, fabric, U) {
-    const s = pos(pc.seam);
+    const s = pc.flat ? 0 : pos(pc.seam);
     const kL = 1 + pos(fabric.shrinkL) / 100;
     const kW = 1 + pos(fabric.shrinkW) / 100;
     const l = pos(pc.l), w = pos(pc.w);
@@ -29,12 +30,14 @@
 
     // 超门幅：沿纬向拆成 n 片拼接，每条拼缝两侧各加一道缝份
     const base = pc.rotate && o1.netAcross < o0.netAcross ? o1 : o0;
-    if (2 * s * kW >= U) return { error: '缝份大于可用门幅' };
+    const splice=pc.flat?pos(pc.spliceSeam ?? pc.seam):s;
+    if (2 * splice * kW >= U) return { error: '缝份大于可用门幅' };
     // Split into equal cut widths. A folded bottom replaces just one outside seam.
-    const across = base.netAcross - (pc.hemmed && !base.rot ? s : 0);
+    const across = base.netAcross - 2*(splice-s) - (pc.hemmed && !base.rot ? s : 0);
     let n = 2;
-    while ((across / n + 2 * s) * kW > U + EPS && n < 50) n++;
-    const panel = { a: base.a, b: (across / n + 2 * s) * kW, rot: base.rot, netAcross: base.netAcross / n, netAlong: base.netAlong };
+    while ((across / n + 2 * splice) * kW > U + EPS && n < 50) n++;
+    if ((across/n+2*splice)*kW>U+EPS)return {error:"拆片超过 50 片，请检查门幅"};
+    const panel = { a: base.a, b: (across / n + 2 * splice) * kW, rot: base.rot, netAcross: base.netAcross / n, netAlong: base.netAlong };
     return { panels: n, orients: [panel], split: true };
   }
 
@@ -140,7 +143,7 @@
       const q = Math.max(0, Math.round(pos(pc.qty)));
       if (!q || pos(pc.l) <= 0 || pos(pc.w) <= 0) continue;
       const ex = expandPiece(pc, fabric, U);
-      if (ex.error) { res.warnings.push(`「${pc.name}」${ex.error}`); continue; }
+      if (ex.error) { res.warnings.push(`「${pc.name}」${ex.error}`); return res; }
       if (ex.split) res.splits.push({ id: pc.id, name: pc.name, panels: ex.panels });
       const netArea = netPieceArea(pc);
       if(pc.locked && !pc.matchesTemplate && pc.tpl)res.warnings.push('「'+pc.name+'」手改尺寸与模板不符，请核对或恢复模板。');

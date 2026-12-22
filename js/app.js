@@ -62,8 +62,8 @@
         { id: uid('a'), on: false, name: '魔术贴', spec: '2.5cm 公母', price: 0.5, unit: '米', usage: 0.2, weight: 15 },
       ],
       processes: [
-        { id: uid('p'), on: true, cat: '裁剪', name: '下料 / 裁剪费', mode: 'unit', rate: 1.5, qty: 0, note: '电剪、激光、冲床' },
-        { id: uid('p'), on: true, cat: '车缝', name: '车缝人工', mode: 'unit', rate: 6.8, qty: 0, note: '平车、同步车、包边车' },
+        { id: uid('p'), on: true, cat: '裁剪', name: '下料 / 裁剪费', mode: 'piece', rate: 0.3, qty: 0, note: '按每件裁片数，电剪、激光、冲床' },
+        { id: uid('p'), on: true, cat: '车缝', name: '车缝人工', mode: 'seam', rate: 0.45, qty: 0, note: '按缝线 + 折边总长，平车、同步车、包边车' },
         { id: uid('p'), on: true, cat: '特种工艺', name: '锁边 / 打枣 / 加固', mode: 'spot', rate: 0.15, qty: 6, note: '提手、四角加固' },
         { id: uid('p'), on: false, cat: '特种工艺', name: '印花 / 刺绣 / Logo', mode: 'unit', rate: 1.5, qty: 0, note: '丝印、热转印、烫标' },
         { id: uid('p'), on: true, cat: '后道', name: '剪线 / 质检 / 整烫', mode: 'unit', rate: 0.8, qty: 0, note: '' },
@@ -71,7 +71,7 @@
         { id: uid('p'), on: false, cat: '前期', name: '开版 / 模具', mode: 'amort', rate: 600, qty: 0, note: '刀模、制版，按订单量分摊' },
       ],
       pricing: {
-        orderQty: 500, wasteRate: 3, wasteScope: 'material', profitMode: 'markup', profitValue: 35, freight: 1.5,
+        orderQty: 500, usageBasis: 'plan', wasteRate: 3, wasteScope: 'material', profitMode: 'markup', profitValue: 35, freight: 1.5,
         taxMode: 'multiply', freightInVat: true, plainRate: 1, vatRate: 10, usdRate: 7.1,
       },
       market: {
@@ -113,12 +113,10 @@
       for(const k of ['L','W','H']) if(pk.carton[k]!=null) box[k]=Math.max(0,r2(pos(box[k])-2*pos(box.wall)));
       box.innerInput=true;
     }
-    if(!s.product?.ruleVersion) {
-      Object.values(st.product.params).forEach(p=>{if(+p.hem===2)p.hem=4;});
-      if(+st.product.seam===1.5) st.product.seam=defaultSeam(st.product.type);
-      st.product.ruleVersion=2;
-      syncTemplate(st,false);
-    }
+    // 旧方案保留保存时的缝份、折边和裁片，报价不变；需要时由用户点「升级」
+    if(!s.product?.ruleVersion) st.product.ruleVersion=1;
+    // 旧方案没有单耗依据：沿用原来的同床件数口径
+    if(s.pricing?.usageBasis==null) st.pricing.usageBasis='nest';
     if (!s.packaging && s.v) {
       // 旧方案：包装尺寸原来填在跨境模块里；包材费原来记在工序“包装材料”里，为免重复默认不计入
       const m = s.market || {};
@@ -127,6 +125,15 @@
       if ((s.processes || []).some((x) => x.on && /包装材料|包材/.test(x.name + x.cat))) st.packaging.include = false;
     }
     return st;
+  }
+
+  /* 旧方案升级到新规则：折边 2→4，缝份 1.5→默认值，裁片按新规则（折边侧不再加缝份）重新生成 */
+  function upgradeRules(st) {
+    if(st.product.ruleVersion===1)Object.values(st.product.params).forEach(p=>{if(+p.hem===2)p.hem=4;});
+    if(st.product.ruleVersion===1&&+st.product.seam===1.5) st.product.seam=defaultSeam(st.product.type);
+    st.pieces.forEach(pc=>{ if(pc.tpl && !pc.locked) pc.seam=st.product.seam; });
+    st.product.ruleVersion=2;
+    syncTemplate(st,false);
   }
 
   let S = normalize(store.get(KEY_CUR, null) || defaults());
@@ -151,7 +158,7 @@
       next.push({
         id: old ? old.id : uid('pc'), tpl: tplKey, tplType: type, locked: false,
         name: g.name, fabric: old && st.fabrics.some((f) => f.id === old.fabric) ? old.fabric : fabricOf(g.fabric),
-        hemmed:!!g.hemmed, netArea: g.netArea, l: r2(g.l), w: r2(g.w), seam: st.product.seam, qty: g.qty, rotate: st.product.rotate, shape: g.shape,
+        hemmed:!!g.hemmed, flat:!!g.flat, netArea: g.netArea, l: r2(g.l), w: r2(g.w), seam: g.flat?0:st.product.seam, spliceSeam:g.flat?st.product.seam:undefined, qty: g.qty, rotate: st.product.rotate, shape: g.shape,
       });
     });
     st.pieces = next.concat(keep.filter((p) => !p.tpl));
@@ -177,22 +184,31 @@
       });
       if(tpl){
         pc.netArea=match?tpl.netArea:undefined;
+        pc.weightArea=match?tpl.weightArea:undefined;
         if(!pc.locked)pc.name=tpl.name;
       }
     }
+    // 核价只使用交付数量，独立下料批次不覆盖报价。
+    const usePlan = st.pricing.usageBasis === 'plan';
+    const planQty = Math.max(1, Math.floor(pos(st.pricing.orderQty, 1)));
+    const plan = usePlan ? CP.plan(st, Object.assign({}, st.cut, { qty: planQty })) : null;
     const fabrics = st.fabrics.map((f) => {
       const pcs = st.pieces.filter((p) => p.fabric === f.id);
-      const pack = PK.packFabric(f, pcs, st.nest);
-      const hints = PK.widthHints(f, pcs, st.nest, pack);
+      const pf = plan?.fabrics.find(x=>x.fabric.id===f.id&&x.cutSets);
+      const pack = pf ? pf.pk : PK.packFabric(f, pcs, st.nest);
+      const hints = pf ? [] : PK.widthHints(f, pcs, st.nest, pack);
       const weightG = (pack.netArea / 10000) * pos(f.gsm);
-      return { id: f.id, name: fabricLabel(f), price: pos(f.price), pack, hints, cost: pack.perUnitM * pos(f.price), weightG, pieces: pcs.length };
+      const perUnitM = pf ? pf.totalM/planQty : pack.perUnitM;
+      const basis = pf ? { k:pf.k, plyCm:pf.plyCm, qty:planQty, cutSets:pf.cutSets, totalM:pf.totalM } : null;
+      return { id: f.id, name: fabricLabel(f), price: pos(f.price), pack, hints, perUnitM, basis, cost: perUnitM * pos(f.price), weightG, pieces: pcs.length };
     });
     const fabricCost = fabrics.reduce((s, f) => s + f.cost, 0);
     const accRows = PR.accessoryRows(st.accessories, st.hints);
     const accCost = accRows.reduce((s, a) => s + a.sub, 0);
     const accWeight = accRows.reduce((s, a) => s + a.weight * a.usage, 0);
     const panels = fabrics.reduce((s, f) => s + f.pack.panelsPerSet, 0);
-    const procRows = PR.processRows(st.processes, { panels, orderQty: st.pricing.orderQty });
+    const seamM = stitchLength(st);
+    const procRows = PR.processRows(st.processes, { panels, seamM, orderQty: st.pricing.orderQty });
     const procCost = procRows.reduce((s, p) => s + p.sub, 0);
     const productG = fabrics.reduce((s, f) => s + f.weightG, 0) + accWeight;
     const pkg = PG.analyze(st.packaging, productG, st.pricing.orderQty);
@@ -201,15 +217,51 @@
     const qty = pkg.qty;
     const order = {
       qty, cost: cost.cost * qty, untaxed: cost.untaxed * qty, plain: cost.plain * qty, vat: cost.vat * qty,
-      profit: cost.profit * qty, fabricM: fabrics.reduce((s, f) => s + f.pack.perUnitM, 0) * qty,
+      profit: cost.profit * qty, fabricM: fabrics.reduce((s, f) => s + f.perUnitM, 0) * qty,
     };
-    const r = { fabrics, accRows, procRows, cost, productG, panels, pkg, order };
+    const r = { fabrics, accRows, procRows, cost, productG, panels, seamM, pkg, order };
+    if(!st.pieces.length||st.pieces.some(x=>!pos(x.l)||!pos(x.w)||!pos(x.qty)||!st.fabrics.some(f=>f.id===x.fabric))||fabrics.some(f=>f.pieces&&!f.pack.placements.length)||plan?.fabrics.some(f=>f.failed))
+      r.block='排料未完成，请核对裁片和门幅';
+    else if(pkg.invalid)r.block='装箱不可行，请在第 4 步核对尺寸和毛重上限';
+    else if(oldFlat(st))r.block='旧盖布未按四周折边备料，请先升级或核对裁片';
     if (withMarket) {
       const u = st.packaging.unit;
       r.market = MK.analyze(st.market, cost, { productG, pack: { L: u.L, W: u.W, H: u.H, g: u.g } });
       r.suggest = MK.suggestions(st, r, r.market);
     }
     return r;
+  }
+  /* 每件车缝长度（米）：拼缝按两片相接的边长合计 ÷ 2，折边整条计；超门幅拼接另加拼缝 */
+  function oldFlat(st){
+    const t=st.product.type,p=st.product.params[t];
+    return ((t==='square'&&p.mode==='flat')||(t==='irregular'&&+p.H===0))&&
+      st.pieces.some(x=>x.tpl===t+':top'&&!x.flat&&!x.locked);
+  }
+  function stitchLength(st) {
+    let joint = 0, hem = 0;
+    for (const pc of st.pieces) {
+      const q = Math.max(0, Math.round(pos(pc.qty)));
+      const l = pos(pc.l), w = pos(pc.w);
+      if (!q || !l || !w) continue;
+      const pts = pc.pattern && pc.pattern.outline;
+      const per = pts ? pts.reduce((s, a, i) => { const b = pts[(i + 1) % pts.length]; return s + Math.hypot(b[0] - a[0], b[1] - a[1]); }, 0)
+        : pc.shape === 'circle' ? Math.PI * l : 2 * (l + w);
+      const fold=pos(st.product.params[st.product.type].hem);
+      if(pc.flat){
+        hem+=q*(pc.pattern?.finishedPerimeter??Math.max(0,per-8*fold));
+      }else{
+        const overlap=pc.tpl==='round:band'&&pc.matchesTemplate?3:0;
+        const hemEdge=pc.hemmed?Math.max(0,l-overlap):0;
+        joint+=q*Math.max(0,per-hemEdge-2*overlap-(pc.hemmed?2*fold:0));
+        hem+=q*hemEdge;
+      }
+      const f = st.fabrics.find((x) => x.id === pc.fabric);
+      if (f) {
+        const ex = PK.expandPiece(pc, f, pos(f.width) - pos(f.selvedge));
+        if (ex.split) joint += q * 2 * (ex.panels - 1) * ex.orients[0].netAlong;
+      }
+    }
+    return (joint / 2 + hem) / 100;
   }
   function compute() { R = calc(S); }
 
@@ -224,6 +276,8 @@
     out('pieceTotal', `${S.pieces.length} 种 · 每件 ${R.panels} 片`);
     out('qtyTxt', String(R.pkg.qty));
     out('panels', String(R.panels));
+    out('seamM', fmt(R.seamM, 2));
+    renderLegacy();
     out('accTotal', '合计 ' + cny(c.accCost));
     out('procTotal', '合计 ' + cny(c.procCost));
 
@@ -285,7 +339,7 @@
     $$('[data-seg="pricing.profitMode"] button').forEach((b) => b.classList.toggle('on', b.dataset.v === P.profitMode));
 
     $('#fabricLines').innerHTML = R.fabrics.filter((f) => f.pieces).map((f) =>
-      `<div><dt>面料 · ${esc(f.name)} <em class="muted">${fmt(f.pack.perUnitM, 2)} 米 × ${cny(f.price)}</em></dt><dd>${cny(f.cost)}</dd></div>`).join('') ||
+      `<div><dt>面料 · ${esc(f.name)} <em class="muted">${fmt(f.perUnitM, 2)} 米 × ${cny(f.price)}</em></dt><dd>${cny(f.cost)}</dd></div>`).join('') ||
       '<div><dt>面料</dt><dd>¥0.00</dd></div>';
 
     const parts = [['面料', c.fabricCost, '#0f766e'], ['辅料', c.accCost, '#7c3aed'], ['工序', c.procCost, '#c2410c'], ['包装', c.packCost, '#0369a1'], ['损耗', c.waste, '#94a3b8']].filter((p) => p[1] > 0 || p[0] !== '包装');
@@ -296,6 +350,12 @@
     renderOrder();
     renderSteps();
     renderMarket();
+    $('#quoteBlock').hidden=!R.block;
+    $('#quoteBlock').textContent=R.block||'';
+    if(R.block){
+      for(const k of ['cost','cost2','costUsd','profit','untaxed','plain','vat','untaxedUnit','untaxedUsd','plainUsd','vatUsd','plainF','vatF','sum5'])out(k,'待核对');
+      $('#orderBox').textContent=$('#orderMini').textContent=R.block;
+    }
     if (S.ui.view === 'cut') refreshCut();
     document.title = (S.name ? S.name + ' · ' : '') + '布艺算料核价';
   }
@@ -342,7 +402,7 @@
     const arr = g.auto.n ? `${g.auto.nx}×${g.auto.ny}×${g.auto.nz} 码放` : '放不下';
     $('#pkStats').innerHTML = [
       ['物流外径',g.outer.join(' × ')+' cm',g.measured?'按实测外径':'按内径 + 两侧壁厚估算'],
-      ['每箱件数', g.perCtn ? `${g.perCtn} 件` : '—', g.manual ? `自定义（按尺寸最多 ${g.auto.n} 件）` : `按尺寸自动算 · ${arr}`],
+      ['每箱件数', g.perCtn ? `${g.perCtn} 件` : '—', g.manual ? `自定义（按尺寸最多 ${g.auto.n} 件）` : g.weightLimited ? `受毛重上限 ${fmt(g.maxKg, 1)} kg 限制（按尺寸可装 ${g.auto.n} 件）` : `按尺寸自动算 · ${arr}`],
       ['单箱毛重', g.perCtn ? `${fmt(g.grossKg, 2)} kg` : '—', `单件含包装 ${Math.round(g.unitG)} g + 空箱 ${fmt(g.ctnKg, 2)} kg`],
       ['单箱体积', `${fmt(g.cbm, 3)} m³`, g.perCtn ? `装满率 ${pct(g.fillRate, 0)}` : ''],
       ['总箱数', g.cartons ? `${g.cartons} 箱` : '—', g.cartons ? `${g.qty} 件${g.lastCtn !== g.perCtn ? `，尾箱 ${g.lastCtn} 件` : ''}` : ''],
@@ -384,7 +444,7 @@
   function renderSteps() {
     const type = S.product.type, p = S.product.params[type], c = R.cost, g = R.pkg;
     const used = R.fabrics.filter((f) => f.pieces);
-    const m = used.reduce((s, f) => s + f.pack.perUnitM, 0);
+    const m = used.reduce((s, f) => s + f.perUnitM, 0);
     out('sum1', esc(SC.caption(type, p, T.TYPES[type].name)));
     out('sum2', used.length ? `${fmt(m, 2)} 米/件 · 备料占布 ${pct(used.reduce((a,f)=>a+f.pack.cutArea,0)/(used.reduce((a,f)=>a+f.pack.width*f.pack.perUnitM*100,0)||1), 0)}` : '还没有裁片');
     out('sum3', `辅料 ${cny(c.accCost)} · 工序 ${cny(c.procCost)}`);
@@ -503,7 +563,8 @@
     out('cutQtyNote', `生产 ${P.qty} 件${pos(S.cut.qty) >= 1 ? '' : '（跟随核价的产品总数量，可在上面改）'}，加 ${P.spare}% 备品共 ${P.sets} 套。`);
     const sp = S.cut.showPrice;
     const fabAmt = P.fabrics.reduce((s, f) => s + (f.amount || 0), 0), reqAmt = P.req.reduce((s, r) => s + r.amount, 0);
-    const est = R.fabrics.reduce((s, f) => s + f.pack.perUnitM, 0);
+    const est = R.fabrics.reduce((s, f) => s + f.perUnitM, 0);
+    const byPlan = R.fabrics.some((f) => f.basis);
     const act = P.fabrics.reduce((s, f) => s + (f.cutSets ? f.totalM / f.cutSets : 0), 0);
     let h = `<div class="stats cut-sum">
       <div><span>生产数量</span><b>${P.qty} 件</b><em>含备品 ${P.sets} 套</em></div>
@@ -512,7 +573,8 @@
       <div><span>拉布</span><b>${P.lays} 床</b><em>裁床 ${pos(S.cut.bedM)} 米 · 最多 ${P.maxPly} 层</em></div>
       ${sp ? `<div><span>物料金额</span><b>${cny(fabAmt + reqAmt)}</b><em>面料 ${cny(fabAmt)} + 辅料包材 ${cny(reqAmt)}</em></div>` : ''}
     </div>`;
-    if (est > 0 && Math.abs(act - est) / est > 0.02) {
+    if(byPlan)h+='<div class="alert tip">报价按交付 '+R.order.qty+' 件分摊备品与整床余量，订单用布 '+fmt(R.order.fabricM,3)+' 米。'+(P.qty!==R.order.qty?'当前下料批量不同，不改变报价。':'')+'</div>';
+    if (!byPlan && est > 0 && Math.abs(act - est) / est > 0.02) {
       h += `<div class="alert ${act > est ? 'warn' : 'tip'}"><b>和核价对比</b>核价按 ${S.nest} 件同床算单耗 ${fmt(est, 3)} 米/件，下料表按裁床实际排是 ${fmt(act, 3)} 米/套（含每层头尾余量，不含备品），` +
         (act > est ? '比核价多，报价可能偏低，建议回核价第 5 步调高损耗。' : '比核价省，核价偏保守。') + '</div>';
     }
@@ -583,7 +645,7 @@
 
   function renderFabricOutputs() {
     R.fabrics.forEach((f) => {
-      out('fab-use-' + f.id, f.pieces ? `${fmt(f.pack.perUnitM, 2)} 米/件 · ${cny(f.cost)}` : '<span class="muted">未分配裁片</span>');
+      out('fab-use-' + f.id, f.pieces ? `${fmt(f.perUnitM, 2)} 米/件 · ${cny(f.cost)}` : '<span class="muted">未分配裁片</span>');
     });
   }
 
@@ -592,22 +654,23 @@
     const used = R.fabrics.filter((f) => f.pieces);
     if (!used.some((f) => f.id === S.ui.packTab)) S.ui.packTab = used[0] ? used[0].id : '';
     $('#packTabs').innerHTML = used.map((f, i) =>
-      `<button data-pack="${f.id}" class="${f.id === S.ui.packTab ? 'on' : ''}"><b style="background:${COLORS[i % COLORS.length]}"></b>${esc(f.name)} <span>${fmt(f.pack.perUnitM, 2)}m</span></button>`).join('');
+      `<button data-pack="${f.id}" class="${f.id === S.ui.packTab ? 'on' : ''}"><b style="background:${COLORS[i % COLORS.length]}"></b>${esc(f.name)} <span>${fmt(f.perUnitM, 2)}m</span></button>`).join('');
     const F = used.find((f) => f.id === S.ui.packTab);
     if (!F) { $('#packStats').innerHTML = ''; $('#packSvg').innerHTML = '<p class="muted pad">还没有裁片。</p>'; $('#packNotes').innerHTML = ''; return; }
     const p = F.pack;
-    const per = S.nest > 1 ? `（${S.nest} 件同床，唛架 ${fmt(p.length / 100, 2)} 米）` : '';
+    const per = F.basis ? `按下料表：${F.basis.qty} 件，一床排 ${F.basis.k} 套，每层 ${fmt(F.basis.plyCm / 100, 2)} 米 · 实裁 ${F.basis.cutSets} 套 · 不含备品及多裁 ${fmt(F.basis.plyCm/F.basis.k/100,3)} 米/套`
+      : S.nest > 1 ? `（${S.nest} 件同床，唛架 ${fmt(p.length / 100, 2)} 米）` : '';
     $('#packStats').innerHTML = [
-      ['单件用布', `${fmt(p.perUnitM, 3)} 米`, per],
+      ['单件用布', `${fmt(F.perUnitM, 3)} 米`, per],
       ['备料占布率', pct(p.utilization), `净片占布 ${pct(p.netRatio)}（含折边）`],
       ['该面料成本', cny(F.cost), `${cny(F.price)}/米`],
       ['每件下料', `${p.panelsPerSet} 片`, `门幅 ${p.width}cm，可用 ${cm(p.usable)}cm`],
-      ['面料净重', `${Math.round(F.weightG)} g`, '估重含折边，不含缝份'],
+      ['面料净重', `${Math.round(F.weightG)} g`, '估重含折边，不含缝份；异形盖布折边按周长估算'],
     ].map((s) => `<div><span>${s[0]}</span><b>${s[1]}</b><em>${s[2]}</em></div>`).join('');
     $('#packSvg').innerHTML = patternGuide(p)+packSvg(p);
     const warns = p.warnings.map((w) => `<div class="alert warn">${esc(w)}</div>`);
     const notes = [];
-    if (S.nest === 1 && p.perUnitM < 1.5 && p.utilization < 0.88)
+    if (!F.basis && S.nest === 1 && p.perUnitM < 1.5 && p.utilization < 0.88)
       notes.push('<div class="alert tip"><b>小件提示</b>单件单独排料会多算用布。大货一般多件同床裁：在下面“更多设置”把单耗口径改成 5~10 件同床，或到“下料表”看按裁床排的实际用布。</div>');
     F.hints.forEach((h, i) => {
       if (h.kind === 'width') {
@@ -640,6 +703,14 @@
     const s=pos(pc.seam),L=pos(pc.l),W=pos(pc.w);
     const [index,count]=(r.panel||'1/1').split('/').map(Number);
     const along=r.rot?W:L,across=r.rot?L:W;
+    if(pc.flat&&count>1){
+      const splice=pos(pc.spliceSeam),blank=(across+2*splice*(count-1))/count;
+      const margin=index===1?0:splice;
+      const start=index===1?0:(index-1)*(blank-2*splice)+splice;
+      const height=blank-margin-(index===count?0:splice);
+      const ink=patternInk(pc,{...r,panel:''},0,0,along,across,color);
+      return `<svg class="netPattern" x="${x}" y="${y+h*margin/blank}" width="${w}" height="${h*height/blank}" viewBox="0 ${start} ${along} ${height}" preserveAspectRatio="none" overflow="hidden">${ink}</svg>`;
+    }
     const span=(across-(pc.hemmed&&!r.rot?s:0))/count;
     const A=along+(pc.hemmed&&r.rot?1:2)*s,B=span+2*s;
     if(!(A>0&&B>0&&L>0&&W>0))return '';
@@ -661,7 +732,7 @@
   function patternGuide(p){
     const parts=S.pieces.filter(pc=>pc.fabric===p.fabricId && +pc.qty>0 && +pc.l>0 && +pc.w>0 && (pc.pattern?.outline||pc.shape==='circle'));
     if(!parts.length)return '';
-    return `<div class="patternGuide"><strong>单件修裁示意</strong> · 净形示意，外框为备料范围。按矩形排料，修裁时另留缝份，不可直接按图放样。
+    return `<div class="patternGuide"><strong>单件修裁示意</strong> · 净形示意，外框为备料范围。按矩形排料，盖布四周已含折边，拼接处单独加缝份。示意图不可直接放样。
       <div style="display:flex;flex-wrap:wrap;gap:12px;margin:8px 0">${parts.map(pc=>{
         const k=Math.min(136/pos(pc.l),92/pos(pc.w));
         const w=pos(pc.l)*k,h=pos(pc.w)*k;
@@ -720,6 +791,7 @@
   /* ---------------- 跨境面板 ---------------- */
   function renderMarket() {
     const A = R.market, M = S.market, c = R.cost;
+    if(R.block){$('#marketOut').textContent=R.block;return;}
     const det = MK.detect(M.url);
     out('urlInfo', M.url ? (det.platform ? `识别为 ${MK.PLATFORMS[det.platform].name}${det.id ? ' · ' + esc(det.id) : ''}` : '未识别平台') +
       '。网页数据无法在浏览器里直接抓取，请把竞品售价、评论数填在下面。' : '');
@@ -891,7 +963,7 @@
         </div>
         <small id="curveLength"></small>
         <p class="note">拖橙色控制点调整曲线，弧高正负切换方向。圆弧最大为半圆，贝塞尔可左右偏移。</p></details></div>`;
-      h += '<p class="note wide" id="shapeNote"></p><p class="note wide">顶面按外接矩形备料，沿轮廓修裁。侧围按相邻编号逐边生成，罩高填 0 可做平面盖布。</p>';
+      h += '<p class="note wide" id="shapeNote"></p><p class="note wide">顶面按外接矩形备料，沿轮廓修裁。侧围按相邻编号逐边生成，罩高填 0 可做平面盖布，四周各加一道折边。</p>';
     }
     $('#params').innerHTML = h;
     if(type==='profile'){
@@ -1139,7 +1211,7 @@
         <td><select data-k="pieces.${i}.fabric" class="sel sm">${fabricOptions(p.fabric)}</select></td>
         <td class="r">${inp(`pieces.${i}.l`, p.l)}</td>
         <td class="r">${inp(`pieces.${i}.w`, p.w)}</td>
-        <td class="r">${inp(`pieces.${i}.seam`, p.seam)}</td>
+        <td class="r">${p.flat?'仅拼接 '+pos(p.spliceSeam):inp(`pieces.${i}.seam`, p.seam)}</td>
         <td class="r">${inp(`pieces.${i}.qty`, p.qty, 'number', 'step="1"')}</td>
         <td class="c"><input type="checkbox" data-k="pieces.${i}.rotate" ${p.rotate ? 'checked' : ''}></td>
         <td class="r out" data-o="cut-${p.id}"></td>
@@ -1216,7 +1288,8 @@
       const qtyCell = p.mode === 'hourly' || p.mode === 'spot'
         ? `<span class="in sm">${inp(`processes.${i}.qty`, p.qty)}<i>${m.qty}</i></span>`
         : p.mode === 'amort' ? `<span class="muted small">÷ ${pos(S.pricing.orderQty, 1)} 件</span>`
-        : p.mode === 'piece' ? `<span class="muted small">× <span data-o="panels">${R ? R.panels : '—'}</span> 片</span>` : '';
+        : p.mode === 'piece' ? `<span class="muted small">× <span data-o="panels">${R ? R.panels : '—'}</span> 片</span>`
+        : p.mode === 'seam' ? `<span class="muted small">× <span data-o="seamM">${R ? fmt(R.seamM, 2) : '—'}</span> 米</span>` : '';
       return `
       <tr class="${p.on ? '' : 'off'}">
         <td class="c"><input type="checkbox" data-k="processes.${i}.on" ${p.on ? 'checked' : ''}></td>
@@ -1250,6 +1323,11 @@
     });
   }
 
+  function renderLegacy() {
+    const el = $('#legacyNote');
+    if (!el) return;
+    el.hidden = S.product.ruleVersion !== 1 && !oldFlat(S);
+  }
   function renderAll() {
     renderTypes(); renderParams(); renderFabrics(); renderPieces(); renderAccs(); renderProcs(); renderPlatform(); bindStatic();
     recompute(true);
@@ -1313,7 +1391,7 @@
     }
     if (k.startsWith('product.')) {
       if (k === 'product.seam' || k === 'product.rotate') {
-        S.pieces.forEach((p) => { if (p.tpl && !p.locked) { if (k === 'product.seam') p.seam = S.product.seam; else p.rotate = S.product.rotate; } });
+        S.pieces.forEach((p) => { if (p.tpl && !p.locked) { if (k === 'product.seam') p[p.flat?'spliceSeam':'seam'] = S.product.seam; else p.rotate = S.product.rotate; } });
       }
       const structural = el.type === 'checkbox';
       syncTemplate(S, false);
@@ -1379,6 +1457,7 @@
     }
     // Flush deferred edits before switching to reports or printing/exporting.
     if(pending && (d.view || d.step || /^(print-|do-print-|cut-xlsx|xlsx)/.test(d.act||'')))recompute(true);
+    if(R.block&&['ai-prompt','xlsx','print-quote','do-print-quote','print-cost'].includes(d.act)){toast(R.block);return;}
     if (d.view) { $$('.menu-list').forEach((m) => (m.hidden = true)); setView(d.view); return; }
     if (d.step) {
       if (S.ui.view !== 'price') setView('price');
@@ -1480,6 +1559,10 @@
       case 'add-proc':
         S.processes.push({ id: uid('p'), on: true, cat: '其他', name: '新工序', mode: 'unit', rate: 0.5, qty: 1, note: '' });
         renderProcs(); recompute(true); break;
+      case 'rule-upgrade': {
+        if (!confirm('将按新规则重算未锁定裁片。第一版方案还会把折边 2 改为 4 cm、缝份 1.5 改为默认值，报价可能变化。确定升级？')) return;
+        upgradeRules(S); renderAll(); toast('已按新规则重新生成裁片'); return;
+      }
       case 'pk-apply': {
         const sg = R.pkg.suggest;
         if (!sg) break;
@@ -1645,13 +1728,13 @@
     const today = new Date().toLocaleDateString('zh-CN');
 
     const cost = [
-      [{ v: '成本核算表', s: 5 }], ['方案', productionName()], ['款式', t.name], ['尺寸', dims], ['日期', today], [],
+      [{ v: '成本核算表', s: 5 }], ['方案', productionName()], ['款式', t.name], ['尺寸', dims], ['日期', today], ['用布依据',P.usageBasis==='plan'?'订单总用布 ÷ 交付量（含备品和整床余量）':'按同床件数'], [],
       [H('面料'), H('门幅 cm'), H('单价 元/米'), H('单件用布 米'), H('备料占布率'), H('成本 元')],
-      ...R.fabrics.filter((f) => f.pieces).map((f) => [f.name, getFab(f.id).width, M(f.price), { v: Math.round(f.pack.perUnitM * 1000) / 1000 }, PC(f.pack.utilization), M(f.cost)]),
+      ...R.fabrics.filter((f) => f.pieces).map((f) => [f.name, getFab(f.id).width, M(f.price), { v: Math.round(f.perUnitM * 1000) / 1000 }, PC(f.pack.utilization), M(f.cost)]),
       [], [H('辅料'), H('规格'), H('单价'), H('单位'), H('用量'), H('小计')],
       ...S.accessories.filter((a) => a.on).map((a) => { const r = R.accRows[S.accessories.indexOf(a)]; return [a.name, a.spec, M(a.price), a.unit, r.usage, M(r.sub)]; }),
       [], [H('工序 / 费用'), H('阶段'), H('计价方式'), H('费率'), H('数量'), H('单件')],
-      ...S.processes.filter((x) => x.on).map((x) => [x.name, x.cat, PR.PROC_MODES[x.mode].label, M(x.rate), x.mode === 'amort' ? pos(P.orderQty) : x.qty, M(R.procRows[S.processes.indexOf(x)].sub)]),
+      ...S.processes.filter((x) => x.on).map((x) => [x.name, x.cat, PR.PROC_MODES[x.mode].label, M(x.rate), x.mode === 'amort' ? pos(P.orderQty) : x.mode==='seam'?R.seamM:x.mode==='piece'?R.panels:x.mode==='unit'?1:x.qty, M(R.procRows[S.processes.indexOf(x)].sub)]),
       [], [H('包装与装箱'), H('尺寸 cm'), H('重量'), H('单价 元'), H('件/箱'), H('单件 元')],
       [S.packaging.unit.kind || '单品包装', `${pos(S.packaging.unit.L)}×${pos(S.packaging.unit.W)}×${pos(S.packaging.unit.H)}`, `${pos(S.packaging.unit.g)} g`, M(pos(S.packaging.unit.price)), 1, M(pos(S.packaging.unit.price))],
       ['外箱', `外径 ${R.pkg.outer.join('×')}`, `毛重 ${r2(R.pkg.grossKg)} kg`, M(pos(S.packaging.carton.price)), R.pkg.perCtn, M(R.pkg.cartonShare)],
@@ -1732,14 +1815,14 @@
       h = `<div class="doc"><h1>成本核算表</h1><p>${esc(productionName())} · ${t.name} · ${new Date().toLocaleDateString('zh-CN')} · 数量 ${R.pkg.qty} 件</p>
         <div class="schemp">${$('#schemSvg').innerHTML}<div>${esc(productionSpec())}</div></div>
         <h2>面料</h2><table><tr><th>面料</th><th>门幅</th><th>单价</th><th>单件用布</th><th>备料占布率</th><th>成本</th></tr>
-        ${R.fabrics.filter((f) => f.pieces).map((f) => `<tr><td>${esc(f.name)}</td><td>${getFab(f.id).width}cm</td><td>${cny(f.price)}</td><td>${fmt(f.pack.perUnitM, 3)} 米</td><td>${pct(f.pack.utilization)}</td><td>${cny(f.cost)}</td></tr>`).join('')}</table>
+        ${R.fabrics.filter((f) => f.pieces).map((f) => `<tr><td>${esc(f.name)}</td><td>${getFab(f.id).width}cm</td><td>${cny(f.price)}</td><td>${fmt(f.perUnitM, 3)} 米</td><td>${pct(f.pack.utilization)}</td><td>${cny(f.cost)}</td></tr>`).join('')}</table>
         <h2>裁片</h2><table><tr><th>裁片</th><th>面料</th><th>净尺寸</th><th>缝份</th><th>数量</th><th>缩水前备料尺寸</th></tr>
         ${S.pieces.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(fabricLabel(getFab(x.fabric)))}</td><td>${x.l}×${x.w}</td><td>${x.seam}</td><td>${x.qty}</td><td>${r2(pos(x.l) + 2 * pos(x.seam))}×${r2(PK.cutWidth(x))}</td></tr>`).join('')}</table>
         ${R.fabrics.filter(f=>f.pieces).map(f=>`<div class="svgp">${esc(f.name)}${patternGuide(f.pack)}${packSvg(f.pack,{width:640,fabric:getFab(f.id)})}</div>`).join('')}
         <h2>辅料</h2><table><tr><th>辅料</th><th>规格</th><th>单价</th><th>用量</th><th>小计</th></tr>
         ${S.accessories.filter((a) => a.on).map((a) => { const r = R.accRows[S.accessories.indexOf(a)]; return `<tr><td>${esc(a.name)}</td><td>${esc(a.spec)}</td><td>${cny(a.price)}/${esc(a.unit)}</td><td>${r.usage}</td><td>${cny(r.sub)}</td></tr>`; }).join('')}</table>
         <h2>工序</h2><table><tr><th>工序</th><th>计价</th><th>费率</th><th>单件</th></tr>
-        ${S.processes.filter((x) => x.on).map((x) => `<tr><td>${esc(x.name)}</td><td>${PR.PROC_MODES[x.mode].label}</td><td>${x.rate}</td><td>${cny(R.procRows[S.processes.indexOf(x)].sub)}</td></tr>`).join('')}</table>
+        ${S.processes.filter((x) => x.on).map((x) => `<tr><td>${esc(x.name)}</td><td>${PR.PROC_MODES[x.mode].label}${x.mode==='seam'?' × '+fmt(R.seamM,2)+' 米':x.mode==='piece'?' × '+R.panels+' 片':''}</td><td>${x.rate}</td><td>${cny(R.procRows[S.processes.indexOf(x)].sub)}</td></tr>`).join('')}</table>
         <h2>包装与装箱</h2><table><tr><th>单品包装</th><td>${esc(S.packaging.unit.kind || '')} ${pos(S.packaging.unit.L)}×${pos(S.packaging.unit.W)}×${pos(S.packaging.unit.H)}cm · ${pos(S.packaging.unit.g)}g · ${cny(pos(S.packaging.unit.price))}/个</td></tr>
         <tr><th>外箱</th><td>外径 ${R.pkg.outer.join('×')}cm · 每箱 ${R.pkg.perCtn} 件 · 毛重 ${fmt(R.pkg.grossKg, 2)}kg · ${cny(pos(S.packaging.carton.price))}/个</td></tr>
         <tr><th>合计</th><td>${R.pkg.cartons} 箱 · ${fmt(R.pkg.totalKg, 1)}kg · ${fmt(R.pkg.totalCbm, 2)}m³ · 单件包装费 ${cny(R.pkg.perUnitCost)}${S.packaging.include ? '' : '（未计入核价）'}</td></tr></table>
@@ -1789,6 +1872,7 @@
   /* 用当前方案做模板，只换款式、尺寸和数量 */
   function variantOf(it, base=S) {
     const st = clone(base);
+    st.cut.qty='';
     st.id = uid('s');
     st.name = `${it.name} ${dimText(it)}`;
     st.updated = Date.now();
@@ -1841,7 +1925,7 @@
   }
   function rowCalc(it) {
     if (!it || it.review || missing(it).length) return null;
-    try { const st = variantOf(it); return { st, r: calc(st, false) }; } catch (e) { console.error(e); return null; }
+    try { const st = variantOf(it), r=calc(st,false); return r.block?null:{st,r}; } catch (e) { console.error(e); return null; }
   }
 
   function renderApiState() {
@@ -1874,11 +1958,11 @@
     if (!rc) {
       const m = missing(it);
       const nm = (k) => (bFields(it.type).find((f) => f[0] === k) || [k, k])[1];
-      return [`<span class="badge warn">缺${m.map(nm).join('、')}</span>`, '', '', '', '', ''];
+      return [`<span class="badge warn">${m.length?'缺'+m.map(nm).join('、'):'核对装箱或排料'}</span>`, '', '', '', '', ''];
     }
     const c = rc.r.cost, q = rc.r.pkg.qty;
     return [
-      fmt(rc.r.fabrics.reduce((s, f) => s + f.pack.perUnitM, 0), 2),
+      fmt(rc.r.fabrics.reduce((s, f) => s + f.perUnitM, 0), 2),
       cny(c.cost), `<b>${cny(c.plain)}</b>`, cny(c.vat), cny(c.plain * q), `${rc.r.pkg.perCtn || '—'} 件/箱 · ${rc.r.pkg.cartons || '—'} 箱`,
     ];
   }
@@ -1981,7 +2065,7 @@
       const base = [i + 1, it.name, modes[it.type] || (T.TYPES[it.type] || {}).name || it.type, dimText(it)];
       if (!rc) { rows.push(base.concat(['', '', '', '', '', '', '', '', '', '', it.src, (it.review?'成品尺寸待核实':'缺尺寸')+'，未核价 '+(it.note||'')])); return; }
       const c = rc.r.cost, q = rc.r.pkg.qty;
-      rows.push(base.concat([q, { v: Math.round(rc.r.fabrics.reduce((s, f) => s + f.pack.perUnitM, 0) * 1000) / 1000 }, M(c.cost), MB(c.plain), MB(c.vat), M(c.usd.plain), M(c.plain * q), M(c.vat * q), rc.r.pkg.perCtn, rc.r.pkg.cartons, it.src, it.note || '']));
+      rows.push(base.concat([q, { v: Math.round(rc.r.fabrics.reduce((s, f) => s + f.perUnitM, 0) * 1000) / 1000 }, M(c.cost), MB(c.plain), MB(c.vat), M(c.usd.plain), M(c.plain * q), M(c.vat * q), rc.r.pkg.perCtn, rc.r.pkg.cartons, it.src, it.note || '']));
     });
     const blob = XLSX.build([{ name: '批量核价', cols: [5, 26, 12, 18, 8, 11, 11, 13, 15, 12, 13, 14, 9, 7, 24, 40], rows }]);
     U.download(`批量核价-${new Date().toISOString().slice(0, 10)}.xlsx`, blob);
