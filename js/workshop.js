@@ -92,6 +92,123 @@ window.Workshop = function(api) {
   const sizeOf=p=>[p.l,p.w,p.qty].map(Number).join('×');
   const extra=(st,name)=>st.pieces.find(p=>!p.tpl&&p.name===name);
   /* 逐项比对货单与方案，返回不一致的项目 */
+  const targets={supplies:'accessories',jobs:'processes'};
+  const rowFor=(st,g,x)=>st[targets[g]].find(a=>x.planId?a.id===x.planId:a.name===x.name);
+  function lineValue(st,g,a,ruleOnly=false){
+    if(!a?.on)return '未启用';
+    if(g==='jobs')return [a.name,(window.Pricing.PROC_MODES[a.mode]?.label||a.mode)+(['spot','hourly'].includes(a.mode)?' × '+a.qty:''),'¥'+a.rate].join(' · ');
+    // 随尺寸自动变化的用量在版本对比显示实值，确认时只核对计算规则。
+    const usage=ruleOnly&&a.auto&&a.autoOn?'随尺寸 ':window.Pricing.accessoryRows([a],st.hints)[0].usage;
+    return [a.name,a.spec,usage+a.unit,'¥'+a.price].filter(Boolean).join(' · ');
+  }
+  function compareLines(st,add){
+    for(const g of Object.keys(targets)){
+      const job=g==='jobs',label=groups[g][0];
+      const seen=new Set();
+      d[g].forEach((x,i)=>{
+        const a=rowFor(st,g,x);
+        if(a)seen.add(a.id);
+        const usage=job?a?.qty:a&&window.Pricing.accessoryRows([a],st.hints)[0].usage;
+        const mismatch=!a?.on||x.name!==a.name||(!job&&text(x.unit)&&x.unit!==a.unit)||
+          (text(x.qty)&&+x.qty!==+(job&&a.mode==='unit'?1:usage))||
+          (text(x.price)&&(+x.price!==+(job?a.rate:a.price)||job&&a.mode!=='spot'));
+        const previous=d.baseline?.[g]?.[a?.id];
+        if(!mismatch&&previous&&previous!==lineValue(st,g,a,true)){
+          add(g+'-'+i,label+' '+x.name,previous,lineValue(st,g,a,true),false);
+        }else if(mismatch)add(g+'-'+i,label+' '+x.name,
+          [x.name,(x.qty||'待核')+(job?'次':x.unit||''),text(x.price)?'¥'+x.price:'待定价'].join(' · '),
+          lineValue(st,g,a),!!a);
+      });
+      // 模板保留项也要检查，新增、删除、改价都需要明确核对。
+      if(!d.baseline?.[g])continue;
+      const before=d.baseline[g],rows=st[targets[g]];
+      for(const id of new Set([...Object.keys(before),...rows.map(a=>a.id)])){
+        if(seen.has(id))continue;
+        const a=rows.find(r=>r.id===id),value=lineValue(st,g,a,true);
+        if((before[id]||'未启用')!==value)add('extra-'+g+'-'+id,label+'（方案项）',before[id]||'未启用',value,false);
+      }
+    }
+  }
+  function snapshot(st){
+    d.baseline={};
+    for(const g of Object.keys(targets)){
+      d.baseline[g]=Object.fromEntries(st[targets[g]].filter(a=>a.on).map(a=>[a.id,lineValue(st,g,a,true)]));
+    }
+  }
+  function settleLine(st,side,k,row){
+    const [g,index]=k.split('-');
+    if(g==='extra'){
+      const id=k.slice(('extra-'+index+'-').length);
+      d.baseline[index][id]=row.plan;
+    }else{
+      const x=d[g][+index],a=rowFor(st,g,x);
+      if(side==='order'){
+        api.patch(()=>{
+          a.on=true;a.name=x.name;
+          if(g==='supplies'){
+            if(x.unit&&a.unit!==x.unit){a.unit=x.unit;a.price=a.weight=a.usage=0;a.autoOn=false;}
+            if(text(x.qty)){a.usage=+x.qty;a.autoOn=false;}
+            if(text(x.price))a.price=+x.price;
+          }else{
+            if(a.mode!=='spot'&&!text(x.price))a.rate=0;
+            a.mode='spot';a.qty=+x.qty||0;
+            if(text(x.price))a.rate=+x.price;
+          }
+        });
+        if(d.baseline?.[g])d.baseline[g][a.id]=lineValue(st,g,a,true);
+        d.audit=[...(d.audit||[]),row.label+'：按货单 '+row.order+'，原方案 '+row.plan];
+        return;
+      }
+      if(!a?.on){
+        d[g].splice(+index,1);
+        if(d.baseline?.[g]&&x.planId)delete d.baseline[g][x.planId];
+      }else{
+        if(d.baseline?.[g])d.baseline[g][a.id]=lineValue(st,g,a,true);
+        x.name=a.name;
+        if(g==='jobs'){
+          x.qty=a.mode==='spot'?String(a.qty):'';
+          x.price=a.mode==='spot'?String(a.rate):'';
+        }else{
+          x.qty=a.auto&&a.autoOn?'':String(a.usage);x.unit=a.unit;x.price=String(a.price);
+        }
+      }
+    }
+    // 成本留在内部核对记录，不印到车间工艺单。
+    d.audit=[...(d.audit||[]),row.label+'：'+row.order+' → '+row.plan];
+  }
+  function versionDiff(v){
+    const base=db.versions.find(x=>x.id===v.order.parentId)||
+      db.versions.slice(v.id?db.versions.indexOf(v)+1:0).find(x=>x.order.no===v.order.no);
+    if(!base)return '';
+    function values({order:o,st}){
+      const m=new Map();
+      for(const [k,label] of Object.entries({...headings,...notes}))m.set(label,text(o[k]));
+      m.set('款式',typeName(st.product.type));
+      for(const [k,n] of Object.entries(planDims(st)))m.set(dimensions[k],String(n));
+      m.set('损耗率',st.pricing.wasteRate+'%');
+      m.set('利润设置',String(st.pricing.profitValue));
+      const box=st.packaging.carton;
+      m.set('外箱内径及单价',[box.L,box.W,box.H].join('×')+' cm '+cny(box.price));
+      for(const [i,f] of st.fabrics.entries())m.set('面料 '+(i+1),[f.name,f.color,f.width+'cm',f.gsm+'g/㎡',cny(f.price)].join(' '));
+      // 新建同单号方案时内部 ID 会变化，按名称和同名顺序对照。
+      function put(label,value){
+        let key=label,i=1;
+        while(m.has(key))key=label+' #'+(++i);
+        m.set(key,value);
+      }
+      for(const p of st.pieces)put('裁片 '+p.name,sizeOf(p)+' 缝份 '+p.seam+' '+(st.fabrics.find(f=>f.id===p.fabric)?.name||p.fabric));
+      for(const g of Object.keys(targets))for(const a of st[targets[g]])if(a.on)put(groups[g][0]+' '+a.name,lineValue(st,g,a));
+      return m;
+    }
+    const old=values(base),now=values(v),lines=[];
+    for(const k of new Set([...old.keys(),...now.keys()])){
+      const a=old.get(k),b=now.get(k);
+      if(a===b)continue;
+      lines.push((!a?'新增 ':!b?'删除 ':'修改 ')+k+'　'+[a,b].filter(Boolean).join(' → '));
+    }
+    const delta=v.cost-base.cost;
+    return '<div class="summary"><b>对比 '+e(base.label)+'</b><p>整单成本 '+cny(base.cost)+' → '+cny(v.cost)+'（'+(delta>0?'+':'')+cny(delta)+'）\n单件成本 '+cny(base.cost/base.order.qty)+' → '+cny(v.cost/v.order.qty)+'</p><p>'+e(lines.join('\n')||'所列项目无变化')+'</p></div>';
+  }
   function differences(st){
     const rows=[],add=(k,label,order,plan,fix=true)=>rows.push({k,label,order,plan,fix});
     const type=st.product.type;
@@ -110,6 +227,7 @@ window.Workshop = function(api) {
       const pc=extra(st,p.name);
       if(!pc||sizeOf(pc)!==sizeOf(p))add('panels-'+i,'附加裁片 '+p.name,sizeOf(p),pc?sizeOf(pc):'无');
     });
+    compareLines(st,add);
     return rows;
   }
   /* 换主料名称：面料库有同名面料就带入门幅、单价和克重，否则沿用原值并提示核实 */
@@ -137,11 +255,19 @@ window.Workshop = function(api) {
   const kindOf=(g,name)=>kinds[g].find(([,re])=>re.test(name))?.[0];
   /* 货单清单逐项并入方案：同名或同类的更新，没有的追加，货单没提到的保留并提示。
      同类多出来的默认项关闭，避免重复计价 */
-  function merge(st,group){
+  function merge(st,group,keep){
     const list=d[group],isJob=group==='jobs',target=isJob?'processes':'accessories';
+    if(keep)for(const id of d.removed?.[group]||[]){
+      const old=st[target].find(a=>a.id===id);
+      if(old)old.on=false;
+    }
     if(!list.length)return [];
     const rows=st[target],used=new Set(),pairs=new Map(),label=isJob?'工序':'辅料',msgs=[],kept=[],off=[],priced=[];
-    for(const x of list){const hit=rows.find(r=>!used.has(r)&&r.name===x.name);if(hit){used.add(hit);pairs.set(x,hit);}}
+    if(keep)for(const x of list){
+      const hit=x.planId&&rowFor(st,group,x);
+      if(hit){used.add(hit);pairs.set(x,hit);}
+    }
+    for(const x of list)if(!pairs.has(x)){const hit=rows.find(r=>!used.has(r)&&r.name===x.name);if(hit){used.add(hit);pairs.set(x,hit);}}
     for(const x of list)if(!pairs.has(x)){
       const kind=kindOf(group,x.name);
       const hit=kind&&(rows.find(r=>r.on&&!used.has(r)&&kindOf(group,r.name)===kind)||rows.find(r=>!used.has(r)&&kindOf(group,r.name)===kind));
@@ -160,6 +286,7 @@ window.Workshop = function(api) {
         if(hasPrice||!old||old.mode!=='spot'&&hasQty&&+x.qty!==1)Object.assign(row,{mode:'spot',qty:+x.qty||0,rate:+x.price||0});
         else{if(old.mode==='spot'&&hasQty)row.qty=+x.qty||0;if(+row.rate)priced.push(x.name);}
         Object.assign(row,{on:true,name:x.name});
+        x.planId=row.id;
         if(!old)rows.push(row);
       }else{
         const row=old||{id:uid('a'),spec:'',usage:0,price:0,weight:0,unit:x.unit};
@@ -169,6 +296,7 @@ window.Workshop = function(api) {
         if(hasQty){row.usage=+x.qty||0;row.autoOn=false;}
         Object.assign(row,{on:true,name:x.name,unit:text(x.unit)||row.unit});
         if(!+row.weight)msgs.push('辅料「'+x.name+'」没有单重，箱重会偏低');
+        x.planId=row.id;
         if(!old)rows.push(row);
       }
     }
@@ -190,6 +318,10 @@ window.Workshop = function(api) {
     const source=keep?{st:api.state(),label:d.reference||''}:matches[choice];
     let st,alerts=[];
     requireThat(!d.panels.some(p=>!p.name||!positive(p.l)||!positive(p.w)||!integer(p.qty)||+p.qty>1000),'附加裁片请补齐名称、净尺寸和片数（1–1000）');
+    for(const g of Object.keys(targets)){
+      const labels=d[g].map(x=>text(x.name));
+      requireThat(labels.every(Boolean)&&new Set(labels).size===labels.length,'请填写并区分'+groups[g][0]+'名称');
+    }
     if(!keep&&!confirm('将替换当前核价方案，未保存的改动会丢失。已保存需要保留的方案？'))return;
     if(source){
       st=api.normalize(source.st);
@@ -222,8 +354,10 @@ window.Workshop = function(api) {
     const old=st.pieces.filter(pc=>!pc.tpl&&!names.includes(pc.name)).map(pc=>pc.name);
     if(old.length)alerts.push('货单未列、方案保留的附加裁片：'+old.join('、'));
     d.panels.forEach(p=>putPanel(st,p));
-    alerts.push(...merge(st,'supplies'),...merge(st,'jobs'));
+    alerts.push(...merge(st,'supplies',keep),...merge(st,'jobs',keep));
     d.alerts=alerts.filter(Boolean);
+    delete d.removed;
+    snapshot(st);
     delete d.prev;
     st.workflowId=d.id=uid('order');
     save();
@@ -255,7 +389,9 @@ ${d.alerts?.length?'<p class="notice">请核实并写入核对结果：\n'+e(d.a
 预计成本 ${cny(r.order.cost)} · 普票总额 ${cny(r.order.plain)}</p>
 <p>${e(st.pieces.map(x=>x.name+' × '+x.qty).join('、'))}
 ${e(st.fabrics.map(f=>f.name+' '+(f.color||'')).join('、'))}
-${e(st.accessories.filter(a=>a.on).map(a=>a.name).join('、'))} · ${e(st.processes.filter(a=>a.on).map(a=>a.name).join('、'))}</p>
+</p>
+${Object.keys(targets).map(g=>'<details><summary>'+groups[g][0]+'核对 · '+st[targets[g]].filter(a=>a.on).length+' 项</summary><p>'+e(st[targets[g]].filter(a=>a.on).map(a=>(d[g].some(x=>rowFor(st,g,x)===a)?'货单　':'方案　')+lineValue(st,g,a)).join('\n'))+'</p></details>').join('')}
+${versionDiff({order:d,st,cost:r.order.cost})}
 ${errors.length?'<p class="notice">'+e(errors.join(' · '))+'</p>':''}
 ${[1,2,3,4,5].map((i)=>`<button data-step="${i}">${['尺寸','裁片排料','辅料工序','装箱','报价'][i-1]}</button>`).join('')}
 <button data-view="cut">分床下料</button>${btn('freeze','确认生产版本',true)}`;
@@ -264,6 +400,7 @@ ${[1,2,3,4,5].map((i)=>`<button data-step="${i}">${['尺寸','裁片排料','辅
   function settle(side,k){
     const st=api.state(),row=differences(st).find(x=>x.k===k);
     if(!row||st.workflowId!==d.id)return;
+    if(/^(jobs|supplies|extra)-/.test(k))return settleLine(st,side,k,row);
     const i=k.startsWith('panels-')?+k.slice(7):-1;
     if(side==='plan'){
       if(i>=0){
@@ -299,6 +436,8 @@ ${[1,2,3,4,5].map((i)=>`<button data-step="${i}">${['尺寸','裁片排料','辅
     return `<select id="workVersion">${db.versions.map(x=>`<option value="${x.id}" ${x===v?'selected':''}>${e(x.label)}</option>`).join('')}</select>
 <p>${e(v.date)} · ${e(v.order.color)} · ${v.order.qty} ${e(v.order.unit)} · 交期 ${e(v.order.due)} · 预计成本 ${cny(v.cost)}
 ${e(v.order.qc)}</p>
+${versionDiff(v)}
+${v.order.audit?.length?'<details><summary>辅料与工序核对记录</summary><p>'+e(v.order.audit.join('\n'))+'</p></details>':''}
 ${btn('cut','下料单')}${btn('materials','配料单')}${btn('process','工艺单')}${btn('revise','复制为新草稿')}
 ${fields(actual,db.records[v.id],false,'actual.')}
 <p id="workTotals" class="summary">${e(totals(v,db.records[v.id]).summary)}</p>${btn('labels','打印箱唛')}`;
@@ -337,7 +476,9 @@ ${btn('build','生成方案，进入排料 →',true)}</section>
     const id=uid('v');
     db.versions.unshift({id,label:d.no+' · '+d.name+' · V'+n,order:clone(d),st,cost:r.order.cost,at:Date.now(),date:new Date().toLocaleString()});
     db.records[id]={capacity:r.pkg.perCtn,mark:d.mark||''};
-    try{save();}catch(err){db.versions=db.versions.filter(v=>v.id!==id);delete db.records[id];throw err;}
+    const parent=d.parentId;
+    d.parentId=id;
+    try{save();}catch(err){d.parentId=parent;db.versions=db.versions.filter(v=>v.id!==id);delete db.records[id];throw err;}
     selected=id;render();root.querySelector('#execution').scrollIntoView();
   }
   function print(kind){
@@ -402,7 +543,11 @@ ${btn('build','生成方案，进入排料 →',true)}</section>
       if(act==='revise'){
         clearFile();
         const v=current(),st=clone(v.st);
-        d=clone(v.order);
+        d=clone(v.order);d.parentId=v.id;delete d.audit;
+        for(const g of Object.keys(targets))for(const x of d[g]){
+          if(!x.planId)x.planId=rowFor(st,g,x)?.id;
+        }
+        snapshot(st);
         // 新版本要重新核对，不沿用上一版的核对结论
         d.resolution='';delete d.log;delete d.prev;
         st.workflowId=d.id=uid('order');st.id=uid('s');
@@ -415,7 +560,18 @@ ${btn('build','生成方案，进入排料 →',true)}</section>
         finally{busy=false;root.inert=false;ev.target.textContent='AI 识别与检查';}
       }
       if(act==='add'||act==='del'){
-        if(act==='add')d[k].push({});else d[k].splice(+i,1);
+        if(act==='add')d[k].push({});
+        else{
+          const x=d[k][+i];
+          if(targets[k]&&linked()){
+            const a=rowFor(api.state(),k,x);
+            if(a){
+              d.removed||={};(d.removed[k]||=[]).push(a.id);
+              api.patch(()=>{a.on=false;});
+            }
+          }
+          d[k].splice(+i,1);
+        }
         relink();
       }
       if(act==='use')settle(k,i);

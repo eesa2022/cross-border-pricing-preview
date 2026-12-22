@@ -8,6 +8,48 @@ const RECT={no:'001',name:'测试罩',qty:'100',unit:'件',color:'黑色',mark:'
 const PANEL={name:'补片',l:'20',w:'12',qty:'4'};
 
 const cases={
+  async '删除最后一项后不再计费，成本和版本记录正确'(h){
+    await h.order(RECT);
+    for(const k of ['supplies','jobs']){
+      await h.act('add.'+k);
+      await h.row(k,0,{name:k==='jobs'?'附加工时':'橡胶脚垫',qty:'4',price:'2',...(k==='jobs'?{}:{unit:'个'})});
+    }
+    await h.build();await h.open();await h.fill('resolution','核实');await h.act('freeze');
+    await h.act('revise');await h.open();
+    await h.act('del.supplies.0');await h.act('del.jobs.0');
+    await h.build();await h.open();
+    const approval=await h.text('#approval');
+    assert.match(approval,/删除 辅料 橡胶脚垫/);
+    assert.match(approval,/删除 工序 附加工时/);
+    await h.act('freeze');
+    const [now,old]=await h.versions();
+    for(const [group,name] of [['accessories','橡胶脚垫'],['processes','附加工时']]){
+      assert.ok(old.st[group].some(x=>x.name===name&&x.on));
+      assert.ok(!now.st[group].some(x=>x.name===name&&x.on));
+    }
+    assert.ok(old.cost-now.cost>=1599.99);
+    await h.act('materials');await h.page.waitForTimeout(160);
+    assert.ok(!(await h.text('#print')).includes('橡胶脚垫'));
+    await h.act('process');await h.page.waitForTimeout(160);
+    assert.ok(!(await h.text('#print')).includes('附加工时'));
+  },
+  async '辅料用量与工价冲突分别核对，保留改价和差异'(h){
+    await h.order(RECT);await h.act('add.supplies');
+    await h.row('supplies',0,{name:'橡胶脚垫',unit:'个',qty:'4',price:'2'});
+    await h.act('add.jobs');await h.row('jobs',0,{name:'附加工时',qty:'4',price:'2'});
+    await h.build();await h.open();await h.fill('resolution','核实');await h.act('freeze');
+    await h.act('revise');const st=await h.scheme();
+    await h.page.click('[data-step="3"]');
+    await h.price('accessories.'+st.accessories.findIndex(x=>x.name==='橡胶脚垫')+'.usage',8);
+    await h.price('processes.'+st.processes.findIndex(x=>x.name==='附加工时')+'.rate',3);
+    await h.open();await h.fill('resolution','复核');await h.act('freeze');
+    assert.equal((await h.versions()).length,1);
+    await h.act('use.order.supplies-0');await h.act('use.plan.jobs-0');
+    assert.match(await h.text('#approval'),/修改 工序 附加工时/);
+    await h.act('freeze');const [v]=await h.versions();
+    assert.equal(v.order.jobs[0].price,'3');
+    assert.equal(v.st.accessories.find(a=>a.name==='橡胶脚垫').usage,4);
+  },
   async '核价页改尺寸或换款式后不能确认，可逐项选择'(h){
     await h.order(RECT);await h.build();
     await h.price('product.params.rect.L',200);await h.open();
