@@ -24,10 +24,25 @@ window.Workshop = function(api) {
   const fresh=()=>({id:uid('order'),panels:[],supplies:[],jobs:[]});
   const db=store.get(key,{draft:fresh(),versions:[],records:{}});
   let d=db.draft, file, url, selected=db.versions[0]?.id, busy=false, matches=[];
+  // 其他标签页可能已确认新版本或填了质检记录：写入前先并入本机存储里的内容
+  let unsaved=false;
+  function pull(){
+    const disk=store.get(key,null);
+    if(!disk)return;
+    const known=new Set(db.versions.map(v=>v.id));
+    db.versions=[...db.versions,...(disk.versions||[]).filter(v=>!known.has(v.id))].sort((a,b)=>(b.at||0)-(a.at||0));
+    db.records=unsaved?{...disk.records,...db.records}:{...db.records,...disk.records};
+    if(!current())selected=db.versions[0]?.id;
+  }
   const save=()=>{
+    pull();
     db.draft=d;
-    if(!store.set(key,db)) throw Error('本机存储不足，未保存，请勿关闭页面');
+    unsaved=!store.set(key,db);
+    if(unsaved) throw Error('本机存储不足，未保存，请勿关闭页面');
   };
+  // 当前核价方案是否由这份货单生成；改了部件清单后 d.prev 记住原方案，重新生成时可在其上更新
+  const linked=()=>{const id=api.state().workflowId;return !!id&&(id===d.id||id===d.prev);};
+  const relink=()=>{if(api.state().workflowId===d.id)d.prev=d.id;d.id=uid('order');};
   const btn=(act,text,primary=false)=>`<button data-work="${act}" class="${primary?'primary':''}">${e(text)}</button>`;
   const field=(k,title,x=d,area=false,path=k)=>`<label>${e(title)}${area?
     `<textarea data-work-field="${path}">${e(x[k])}</textarea>`:
@@ -53,30 +68,145 @@ window.Workshop = function(api) {
       const score=(d.sample&&d.sample===old.sample?10:0)+(overlap(m.label,d.name)?5:0)+(d.type===m.st.product.type?2:0)+(d.color&&d.color===old.color?1:0);
       return {...m,score};
     }).sort((a,b)=>b.score-a.score);
-    return matches.map((m,i)=>`<option value="${i}">${m.score?'候选 · ':''}${e(m.label)} · ${e(m.order?.sample||'方案库')}</option>`).join('');
+    return (linked()?'<option value="current" selected>当前方案 · 保留已调整的内容</option>':'')+matches.map((m,i)=>`<option value="${i}">${m.score?'候选 · ':''}${e(m.label)} · ${e(m.order?.sample||'方案库')}</option>`).join('');
   }
   const positive=x=>Number.isFinite(+x)&&+x>0;
   const integer=x=>positive(x)&&Number.isSafeInteger(+x);
   function requireThat(ok,msg){if(!ok)throw Error(msg);}
+  const need={square:['L','H'],round:['D','H'],chair:['L','W','H','F'],bag:['L','W','H'],rect:['L','W','H'],cushion:['L','W','H'],storage:['L','H']};
+  const mainFabric=st=>st.fabrics.find(f=>f.id==='main')||st.fabrics[0];
+  const typeName=t=>api.types[t]?.name||t||'未填';
+  /* 方案里的成品尺寸，键与货单一致 */
+  function planDims(st){
+    const type=st.product.type,p=st.product.params[type];
+    if(type==='irregular'&&p.mode==='custom'){
+      const m=window.Outline.measure(p);
+      return {L:m.width,W:m.height,H:+p.H||0};
+    }
+    const out={};
+    for(const k in dimensions)if(k in p)out[k]=+p[k]||0;
+    if(type==='square'&&p.mode==='flat')out.H=0;
+    if(type==='chair')out.F=api.front(p);
+    return out;
+  }
+  const sizeOf=p=>[p.l,p.w,p.qty].map(Number).join('×');
+  const extra=(st,name)=>st.pieces.find(p=>!p.tpl&&p.name===name);
+  /* 逐项比对货单与方案，返回不一致的项目 */
+  function differences(st){
+    const rows=[],add=(k,label,order,plan,fix=true)=>rows.push({k,label,order,plan,fix});
+    const type=st.product.type;
+    if(d.type!==type&&(d.type||d.reference))add('type','款式',typeName(d.type),typeName(type),!!d.type);
+    else for(const [k,v] of Object.entries(planDims(st))){
+      const own=text(d[k]);
+      if(own?Math.abs(+own-v)>0.005||!Number.isFinite(+own):d.reference&&(need[type]||['L','W','H']).includes(k))
+        add(k,dimensions[k],own||'未填',Math.round(v*100)/100,!!own&&Number.isFinite(+own)&&(type!=='irregular'||k==='H'));
+    }
+    const f=mainFabric(st);
+    for(const [k,label,plan] of [['color','颜色',text(f.color)],['fabric','主料',text(f.name)]]){
+      const own=text(d[k]);
+      if(own?own!==plan:d.reference&&plan)add(k,label,own||'未填',plan||'未填',!!own);
+    }
+    d.panels.forEach((p,i)=>{
+      const pc=extra(st,p.name);
+      if(!pc||sizeOf(pc)!==sizeOf(p))add('panels-'+i,'附加裁片 '+p.name,sizeOf(p),pc?sizeOf(pc):'无');
+    });
+    return rows;
+  }
+  /* 换主料名称：面料库有同名面料就带入门幅、单价和克重，否则沿用原值并提示核实 */
+  function setFabric(st,name){
+    const f=mainFabric(st);
+    if(!name||f.name===name)return '';
+    const hit=api.fabric(name);
+    f.name=hit?hit.name:name;
+    if(hit){
+      Object.assign(f,{width:hit.width,price:hit.price,gsm:hit.gsm,estimate:!!hit.estimate});
+      if(f.name!==name)d.fabric=f.name;
+      return '';
+    }
+    return `面料库没有「${name}」，门幅 ${f.width}cm、单价 ${f.price} 元、克重 ${f.gsm}g 沿用原面料`;
+  }
+  function putPanel(st,p){
+    const size={l:+p.l,w:+p.w,qty:+p.qty},pc=extra(st,p.name);
+    if(pc)Object.assign(pc,size,{fromOrder:true});
+    else st.pieces.push({id:uid('pc'),name:p.name,...size,fromOrder:true,seam:st.product.seam,shape:'rect',fabric:mainFabric(st).id,rotate:st.product.rotate});
+  }
+  const kinds={
+    supplies:[['抽绳',/抽绳|束绳|绳/],['包边',/包边|滚边|嵌条/],['拉链',/拉链/],['织带',/织带/],['魔术贴',/魔术贴|粘扣/],['扣',/扣/]],
+    jobs:[['加固',/锁边|打枣|加固/],['印花',/印|绣|logo/i],['开版',/开版|模具|制版/],['包装',/包装|贴标|折叠/],['后道',/质检|检验|剪线|整烫/],['裁剪',/裁|下料/],['车缝',/车|缝|包边/]]
+  };
+  const kindOf=(g,name)=>kinds[g].find(([,re])=>re.test(name))?.[0];
+  /* 货单清单逐项并入方案：同名或同类的更新，没有的追加，货单没提到的保留并提示。
+     同类多出来的默认项关闭，避免重复计价 */
+  function merge(st,group){
+    const list=d[group],isJob=group==='jobs',target=isJob?'processes':'accessories';
+    if(!list.length)return [];
+    const rows=st[target],used=new Set(),pairs=new Map(),label=isJob?'工序':'辅料',msgs=[],kept=[],off=[],priced=[];
+    for(const x of list){const hit=rows.find(r=>!used.has(r)&&r.name===x.name);if(hit){used.add(hit);pairs.set(x,hit);}}
+    for(const x of list)if(!pairs.has(x)){
+      const kind=kindOf(group,x.name);
+      const hit=kind&&(rows.find(r=>r.on&&!used.has(r)&&kindOf(group,r.name)===kind)||rows.find(r=>!used.has(r)&&kindOf(group,r.name)===kind));
+      if(hit){used.add(hit);pairs.set(x,hit);}
+    }
+    const taken=new Set(list.map(x=>kindOf(group,x.name)).filter(Boolean));
+    for(const r of rows)if(r.on&&!used.has(r)){
+      if(taken.has(kindOf(group,r.name))){r.on=false;off.push(r.name);}else kept.push(r.name);
+    }
+    for(const x of list){
+      const old=pairs.get(x),hasQty=text(x.qty)!=='',hasPrice=text(x.price)!=='';
+      if(old&&old.name!==x.name)off.push(old.name+' → '+x.name);
+      if(isJob){
+        const row=old||{id:uid('p'),cat:'车缝',mode:'spot',qty:0,rate:0,note:''};
+        // 没给工价时沿用原计价方式；原来不是按次计价而货单次数大于 1，则留空工价待填
+        if(hasPrice||!old||old.mode!=='spot'&&hasQty&&+x.qty!==1)Object.assign(row,{mode:'spot',qty:+x.qty||0,rate:+x.price||0});
+        else{if(old.mode==='spot'&&hasQty)row.qty=+x.qty||0;if(+row.rate)priced.push(x.name);}
+        Object.assign(row,{on:true,name:x.name});
+        if(!old)rows.push(row);
+      }else{
+        const row=old||{id:uid('a'),spec:'',usage:0,price:0,weight:0,unit:x.unit};
+        const sameUnit=!text(x.unit)||x.unit===row.unit;
+        if(hasPrice)row.price=+x.price||0;else if(!sameUnit)row.price=0;else if(+row.price)priced.push(x.name);
+        if(!sameUnit){row.weight=0;row.usage=0;row.autoOn=false;}
+        if(hasQty){row.usage=+x.qty||0;row.autoOn=false;}
+        Object.assign(row,{on:true,name:x.name,unit:text(x.unit)||row.unit});
+        if(!+row.weight)msgs.push('辅料「'+x.name+'」没有单重，箱重会偏低');
+        if(!old)rows.push(row);
+      }
+    }
+    if(kept.length)msgs.push(`货单未列、方案保留的${label}：${kept.join('、')}`);
+    if(off.length)msgs.push(`已由货单${label}代替：${off.join('、')}`);
+    if(priced.length)msgs.push(`货单没有单价、沿用原${isJob?'工价':'单价'}：${priced.join('、')}`);
+    return msgs;
+  }
+  function resized(st,res){
+    if(!res.changed)return [];
+    const own=st.pieces.filter(p=>!p.tpl).map(p=>p.name),fixed=st.accessories.filter(a=>a.on&&!(a.auto&&a.autoOn)).map(a=>a.name);
+    return [res.reset.length&&'尺寸变化，手改过的模板裁片已重新生成：'+res.reset.join('、'),
+      own.length&&'附加裁片未随尺寸缩放：'+own.join('、'),
+      fixed.length&&'固定用量辅料未随尺寸变化：'+fixed.join('、')].filter(Boolean);
+  }
   function build(){
     requireThat(d.name?.trim()&&integer(d.qty),'请填写款式和正整数交付数量，混单请拆开');
-    const source=matches[root.querySelector('#workSource').value];
-    let st;
+    const choice=root.querySelector('#workSource').value,keep=choice==='current'&&linked();
+    const source=keep?{st:api.state(),label:d.reference||''}:matches[choice];
+    let st,alerts=[];
     requireThat(!d.panels.some(p=>!p.name||!positive(p.l)||!positive(p.w)||!integer(p.qty)||+p.qty>1000),'附加裁片请补齐名称、净尺寸和片数（1–1000）');
-    if(!confirm('将替换当前核价方案，未保存的改动会丢失。已保存需要保留的方案？'))return;
+    if(!keep&&!confirm('将替换当前核价方案，未保存的改动会丢失。已保存需要保留的方案？'))return;
     if(source){
-      st=clone(source.st);
-      st.id=uid('s');
+      st=api.normalize(source.st);
+      if(!keep)st.id=uid('s');
       d.reference=source.label;
+      if(!d.type)d.type=st.product.type;
+      alerts=resized(st,api.adapt(st,d));
     }else{
-      const need={square:['L','H'],round:['D','H'],chair:['L','W','H','F'],bag:['L','W','H'],rect:['L','W','H'],cushion:['L','W','H'],storage:['L','H']};
       requireThat(Object.hasOwn(need,d.type),'请选择模板，复杂款请先在核价中保存纸样再选用');
       for(const k of need[d.type])requireThat(positive(d[k])||k==='H'&&d.type==='square'&&text(d.H)==='0','请核实'+dimensions[k]);
       st=api.variantOf(d,api.defaults());
       d.reference='';
-      if(d.fabric)st.fabrics[0].name=d.fabric;
-      if(d.color)st.fabrics[0].color=d.color;
     }
+    // 本款用不到的随尺寸辅料（如没有拉链的包）不启用
+    st.accessories.forEach(a=>{if(a.auto&&a.autoOn&&st.hints?.[a.auto]===0)a.on=false;});
+    alerts.push(setFabric(st,text(d.fabric)));
+    if(text(d.color))mainFabric(st).color=text(d.color);
     st.name=d.name;
     st.meta.quoteNo=d.no||'';
     st.meta.customer='';
@@ -84,12 +214,17 @@ window.Workshop = function(api) {
     st.pricing.orderQty=+d.qty;
     st.cut.qty='';
     st.cut.showPrice=false;
-    for(const p of d.panels){
-      requireThat(!source||!st.pieces.some(pc=>pc.name===p.name),'旧版已有同名裁片，请删除重复项或区分名称');
-      st.pieces.push({id:uid('pc'),name:p.name,l:+p.l,w:+p.w,qty:+p.qty,seam:st.product.seam,shape:'rect',fabric:st.fabrics[0].id,rotate:st.product.rotate});
-    }
-    if(d.supplies.length)st.accessories=d.supplies.map(a=>({id:uid('a'),on:true,name:a.name,unit:a.unit,spec:'',usage:+a.qty||0,price:+a.price||0,weight:0}));
-    if(d.jobs.length)st.processes=d.jobs.map(j=>({id:uid('p'),cat:'车缝',on:true,name:j.name,mode:'spot',qty:+j.qty||0,rate:+j.price||0,note:''}));
+    const names=d.panels.map(p=>p.name);
+    requireThat(new Set(names).size===names.length,'附加裁片有重名，请合并或区分名称');
+    requireThat(!st.pieces.some(pc=>pc.tpl&&names.includes(pc.name)),'附加裁片与主体模板裁片同名，请删除重复项或区分名称');
+    // 在当前方案上更新时，货单里删掉的附加裁片一并去掉
+    if(keep)st.pieces=st.pieces.filter(pc=>!pc.fromOrder||names.includes(pc.name));
+    const old=st.pieces.filter(pc=>!pc.tpl&&!names.includes(pc.name)).map(pc=>pc.name);
+    if(old.length)alerts.push('货单未列、方案保留的附加裁片：'+old.join('、'));
+    d.panels.forEach(p=>putPanel(st,p));
+    alerts.push(...merge(st,'supplies'),...merge(st,'jobs'));
+    d.alerts=alerts.filter(Boolean);
+    delete d.prev;
     st.workflowId=d.id=uid('order');
     save();
     api.load(st,2);
@@ -97,7 +232,9 @@ window.Workshop = function(api) {
   function checks(st,r,p){
     const errors=[];
     if(!d.no?.trim()||!d.unit?.trim()||!d.name?.trim())errors.push('补齐订单号、款式和交付单位');
-    if((d.reference||d.issues?.trim())&&!d.resolution?.trim())errors.push('记录旧样差异或疑点核对结果');
+    const diff=differences(st);
+    if(diff.length)errors.push('货单与方案不一致：'+diff.map(x=>x.label).join('、'));
+    if((d.reference||d.issues?.trim()||d.alerts?.length)&&!d.resolution?.trim())errors.push('记录旧样差异或疑点核对结果');
     if(!integer(d.qty)||+d.qty!==p.qty||r.order.qty!==p.qty)errors.push('货单、报价、下料数量必须一致');
     if(!p.totalM||p.fabrics.some(f=>f.failed||!positive(f.price)))errors.push('检查排料和面料单价');
     if(!st.pieces.length||st.pieces.some(x=>!positive(x.l)||!positive(x.w)||!integer(x.qty)||!st.fabrics.some(f=>f.id===x.fabric)))errors.push('核实裁片尺寸、数量和面料');
@@ -109,10 +246,11 @@ window.Workshop = function(api) {
   }
   function review(){
     const st=api.state();
-    if(st.workflowId!==d.id)return '<p>生成方案后，在核价页调整裁片、材料、工序和包装，再返回这里确认。</p>';
+    if(st.workflowId!==d.id)return linked()?'<p class="notice">部件、辅料或工序有修改，请在上方选「当前方案」重新生成，已调整的内容会保留。</p>':'<p>生成方案后，在核价页调整裁片、材料、工序和包装，再返回这里确认。</p>';
     const {result:r,plan:p}=api.inspect(st);
-    const errors=checks(st,r,p);
-    return `<p class="summary">${e(st.name)} · ${p.qty} ${e(d.unit)} · ${p.piecesTotal} 片 · ${r.pkg.cartons} 箱
+    const errors=checks(st,r,p),diff=differences(st);
+    return `${diff.length?`<div class="notice"><b>货单与方案不一致，请逐项选择</b>${diff.map(x=>`<p>${e(x.label)}：货单 ${e(x.order)} · 方案 ${e(x.plan)}<br>${x.fix?btn('use.order.'+x.k,'以货单为准'):''}${btn('use.plan.'+x.k,'以方案为准')}</p>`).join('')}</div>`:''}
+${d.alerts?.length?'<p class="notice">请核实并写入核对结果：\n'+e(d.alerts.join('\n'))+'</p>':''}<p class="summary">${e(st.name)} · ${p.qty} ${e(d.unit)} · ${p.piecesTotal} 片 · ${r.pkg.cartons} 箱
 报价用布 ${r.order.fabricM.toFixed(2)} m · 生产备料 ${p.totalM.toFixed(2)} m（含备品及分床余量）
 预计成本 ${cny(r.order.cost)} · 普票总额 ${cny(r.order.plain)}</p>
 <p>${e(st.pieces.map(x=>x.name+' × '+x.qty).join('、'))}
@@ -121,6 +259,28 @@ ${e(st.accessories.filter(a=>a.on).map(a=>a.name).join('、'))} · ${e(st.proces
 ${errors.length?'<p class="notice">'+e(errors.join(' · '))+'</p>':''}
 ${[1,2,3,4,5].map((i)=>`<button data-step="${i}">${['尺寸','裁片排料','辅料工序','装箱','报价'][i-1]}</button>`).join('')}
 <button data-view="cut">分床下料</button>${btn('freeze','确认生产版本',true)}`;
+  }
+  /* 处理一项不一致：order = 改方案，plan = 改货单并留下记录 */
+  function settle(side,k){
+    const st=api.state(),row=differences(st).find(x=>x.k===k);
+    if(!row||st.workflowId!==d.id)return;
+    const i=k.startsWith('panels-')?+k.slice(7):-1;
+    if(side==='plan'){
+      if(i>=0){
+        const pc=extra(st,d.panels[i].name);
+        if(pc)Object.assign(d.panels[i],{l:String(pc.l),w:String(pc.w),qty:String(pc.qty)});else d.panels.splice(i,1);
+      }else d[k]=k==='type'?st.product.type:k==='color'||k==='fabric'?text(mainFabric(st)[k==='color'?'color':'name']):String(row.plan);
+      d.log=[...(d.log||[]),`${row.label}：货单 ${row.order}，按方案 ${row.plan}`];
+      return;
+    }
+    let notes=[];
+    api.patch(s=>{
+      if(i>=0)putPanel(s,d.panels[i]);
+      else if(k==='color')mainFabric(s).color=text(d.color);
+      else if(k==='fabric')notes=[setFabric(s,text(d.fabric))];
+      else notes=resized(s,api.adapt(s,k==='type'?d:{[k]:d[k]}));
+    });
+    d.alerts=[...new Set([...(d.alerts||[]),...notes.filter(Boolean)])];
   }
   const current=()=>db.versions.find(v=>v.id===selected);
   const actual={passed:'质检合格数',defects:'不合格数',inspector:'检验人',comment:'问题及处理',capacity:'实装每箱数量',mark:'实发箱唛',income:'实际收入 ¥',materials:'实际材料费 ¥',labor:'实际加工费 ¥',other:'包装、运费、税费等 ¥'};
@@ -151,19 +311,22 @@ ${btn('ai',busy?'识别中…':'AI 识别与检查',true)}${btn('settings',api.p
 ${url?(file.type==='application/pdf'?'<a target="_blank" rel="noopener" href="'+url+'">查看 PDF</a>':'<details open><summary>对照原图</summary><img src="'+url+'" alt="客户货单"></details>'):''}
 ${fields(headings)}${fields(notes,d,true)}</section>
 <section><h2>2　历史款式与样品</h2>
-<p>按样品编号、品名、模板和颜色排序。旧版沿用原尺寸和用料，请逐项对照新单。附加裁片会追加，非空辅料或工序清单会替换对应整组。</p>
+<p>按样品编号、品名、模板和颜色排序。选用旧版时，新单填写的款式、尺寸、颜色和主料会带入方案，裁片重新生成。辅料和工序逐项合并，货单没提到的保留并列出待核实。</p>
 <select id="workSource"><option value="">新建模板 · 使用下方成品尺寸</option>${history()}</select>
 <p id="comparison"></p>${btn('match','刷新匹配')}</section>
 <section><h2>3　结构与部件 · cm</h2>
-<select data-work-field="type"><option value="">请选择主体模板或上方历史纸样</option>${['rect','square','round','chair','bag','storage','cushion'].map(t=>`<option value="${t}" ${d.type===t?'selected':''}>${e(api.types[t].name)}</option>`).join('')}</select>
+<select data-work-field="type"><option value="">请选择主体模板或上方历史纸样</option>${[...new Set(['rect','square','round','chair','bag','storage','cushion',...(d.type?[d.type]:[])])].map(t=>`<option value="${t}" ${d.type===t?'selected':''}>${e(typeName(t))}</option>`).join('')}</select>
 ${fields(dimensions)}
 ${Object.entries(groups).map(([k,[title,cols]])=>`<h3>${title}</h3>${d[k].map((row,i)=>'<div class="line">'+Object.entries(cols).map(([c,t])=>field(c,t,row,false,k+'.'+i+'.'+c)).join('')+btn('del.'+k+'.'+i,'删除')+'</div>').join('')}${btn('add.'+k,'＋ 添加')}`).join('')}
 <p class="notice">生成将切换当前核价方案，请先保存原方案。模板中的工价、面料单价和包装均为参考值，需核实。套装按一套拆料，复杂轮廓请在核价中调整。</p>
 ${btn('build','生成方案，进入排料 →',true)}</section>
-<section id="approval"><h2>4　核价与生产确认</h2>${review()}</section>
-<section id="execution"><h2>5　生产单据、质检装箱与利润复盘</h2>${execution()}</section>`;
+<section id="approval">${approval()}</section>
+<section id="execution">${execBox()}</section>`;
   }
+  const execBox=()=>'<h2>5　生产单据、质检装箱与利润复盘</h2>'+execution();
+  const approval=()=>'<h2>4　核价与生产确认</h2>'+review();
   function freeze(){
+    pull();
     const st=clone(api.state());
     requireThat(st.workflowId===d.id,'货单有修改，请重新生成方案');
     const {result:r,plan:p}=api.inspect(st);
@@ -172,9 +335,9 @@ ${btn('build','生成方案，进入排料 →',true)}</section>
     requireThat(confirm('已对照原单和样品核实数量、尺寸、材料、工价、包装、排料及报价？确认后保存独立版本。'),'已取消');
     const n=db.versions.filter(v=>v.order.no===d.no).length+1;
     const id=uid('v');
-    db.versions.unshift({id,label:d.no+' · '+d.name+' · V'+n,order:clone(d),st,cost:r.order.cost,date:new Date().toLocaleString()});
+    db.versions.unshift({id,label:d.no+' · '+d.name+' · V'+n,order:clone(d),st,cost:r.order.cost,at:Date.now(),date:new Date().toLocaleString()});
     db.records[id]={capacity:r.pkg.perCtn,mark:d.mark||''};
-    try{save();}catch(err){db.versions.shift();delete db.records[id];throw err;}
+    try{save();}catch(err){db.versions=db.versions.filter(v=>v.id!==id);delete db.records[id];throw err;}
     selected=id;render();root.querySelector('#execution').scrollIntoView();
   }
   function print(kind){
@@ -188,7 +351,7 @@ ${btn('build','生成方案，进入排料 →',true)}</section>
     }
     if(kind==='process'){
       const rows=v.st.processes.filter(j=>j.on).map((j,i)=>`<tr><td>${i+1}</td><td>${e(j.name)}</td><td>${e(j.note)} ${j.mode==='spot'?e(j.qty)+' 处':''}</td><td>　　　</td></tr>`).join('');
-      return api.printHTML(`<div class="doc"><h1>工艺单</h1>${header}<p>${o.qty} ${e(o.unit)} · ${e(v.st.fabrics.map(f=>f.name+' '+(f.color||'')).join('、'))}</p><p style="white-space:pre-line">${e([o.spec,o.resolution,o.qc].join('\n'))}</p><table><tr><th>顺序</th><th>工序</th><th>要求</th><th>签字</th></tr>${rows}</table></div>`);
+      return api.printHTML(`<div class="doc"><h1>工艺单</h1>${header}<p>${o.qty} ${e(o.unit)} · ${e(v.st.fabrics.map(f=>f.name+' '+(f.color||'')).join('、'))}</p><p style="white-space:pre-line">${e([o.spec,o.resolution,...(o.log||[]),o.qc].filter(Boolean).join('\n'))}</p><table><tr><th>顺序</th><th>工序</th><th>要求</th><th>签字</th></tr>${rows}</table></div>`);
     }
     api.printHTML(header+api.inspect(v.st,kind).html);
   }
@@ -210,14 +373,18 @@ ${btn('build','生成方案，进入排料 →',true)}</section>
     if(!path)return;
     const [k,i,c]=path.split('.'),val=ev.target.value;
     if(k==='actual'){
-      const v=current(),a=db.records[v.id];a[i]=val;
+      if(!unsaved)pull();
+      const v=current(),a=db.records[v.id]||={};a[i]=val;unsaved=true;
       root.querySelector('#workTotals').textContent=totals(v,a).summary;
     }else{
       if(c)d[k][+i][c]=val;else d[k]=val;
       if(api.state().workflowId===d.id){
-        if(['resolution','qc','issues','due','mark','sample'].includes(k))root.querySelector('#approval').innerHTML=review();
-        else {d.id=uid('order');root.querySelector('#approval').innerHTML=review();}
+        // 部件清单改动要重新生成；其余字段直接同步到方案，或在确认区逐项比对
+        if(c)relink();
+        else if(k==='qty'&&integer(val))api.patch(st=>{st.pricing.orderQty=+val;st.cut.qty='';});
+        else if(k==='name'||k==='no'||k==='spec')api.patch(st=>{if(k==='name')st.name=val;else st.meta[k==='no'?'quoteNo':'notes']=val;});
       }
+      root.querySelector('#approval').innerHTML=approval();
     }
     try{save();}catch(err){api.toast(err.message);}
   };
@@ -235,7 +402,10 @@ ${btn('build','生成方案，进入排料 →',true)}</section>
       if(act==='revise'){
         clearFile();
         const v=current(),st=clone(v.st);
-        d=clone(v.order);st.workflowId=d.id=uid('order');st.id=uid('s');
+        d=clone(v.order);
+        // 新版本要重新核对，不沿用上一版的核对结论
+        d.resolution='';delete d.log;delete d.prev;
+        st.workflowId=d.id=uid('order');st.id=uid('s');
         save();return api.load(st,1);
       }
       if(act==='ai'){
@@ -246,12 +416,20 @@ ${btn('build','生成方案，进入排料 →',true)}</section>
       }
       if(act==='add'||act==='del'){
         if(act==='add')d[k].push({});else d[k].splice(+i,1);
-        d.id=uid('order');
+        relink();
       }
+      if(act==='use')settle(k,i);
       const source=root.querySelector('#workSource').value;
       save();render();
-      if(['add','del'].includes(act))root.querySelector('#workSource').value=source;
+      if(['add','del','use'].includes(act))root.querySelector('#workSource').value=source;
+      if(act==='use')root.querySelector('#approval').scrollIntoView();
     }catch(err){api.toast(err.message);}
   };
+  window.addEventListener('storage',ev=>{
+    if(ev.key!==key||busy)return;
+    if(!unsaved)pull();
+    const box=root.querySelector('#execution');
+    if(box&&!box.contains(document.activeElement))box.innerHTML=execBox();
+  });
   return {render};
 };

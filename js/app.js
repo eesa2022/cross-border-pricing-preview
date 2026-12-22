@@ -85,9 +85,12 @@
       ui: { hideOff: false, packTab: 'main', view: 'price', step: 1 },
     };
     Object.keys(T.DEFAULT_PARAMS).forEach((k) => (st.product.params[k] = clone(T.DEFAULT_PARAMS[k])));
+    autoAcc(st);
     syncTemplate(st, true);
     return st;
   }
+  /* 没设置过「随尺寸」的辅料默认打开；用户关过的保持关闭 */
+  function autoAcc(st) { st.accessories.forEach((a) => { if (a.auto && a.autoOn == null) a.autoOn = true; }); return st; }
 
   /* 旧数据补齐字段 */
   function normalize(s) {
@@ -1806,6 +1809,28 @@
     if (it.qty > 0) st.pricing.orderQty = it.qty;
     return st;
   }
+  /* 把货单的款式和尺寸写进已有方案：保留面料、附加裁片、辅料、工序和报价设置。
+     只处理填了的字段；尺寸有变化时模板裁片全部重新生成，返回被重置的手改裁片名称 */
+  function adapt(st, it) {
+    const type = T.TYPES[it.type] ? it.type : st.product.type;
+    const p = Object.assign({}, st.product.params[type]);
+    const before = JSON.stringify(p);
+    const filled = (k) => it[k] != null && String(it[k]).trim() !== '' && Number.isFinite(+it[k]);
+    // T 型和自定义轮廓的平面形状由轮廓决定，只能带入高度
+    for (const k of type === 'irregular' ? ['H'] : ['L', 'W', 'H', 'D', 'F']) if (k in p && filled(k)) p[k] = +it[k];
+    if (type === 'square' && filled('H')) {
+      p.mode = +it.H > 0 ? '3d' : 'flat';
+      if (!(+it.H > 0)) p.H = st.product.params.square.H;
+    }
+    const changed = type !== st.product.type;
+    if (!changed && JSON.stringify(p) === before) return { changed: false, reset: [] };
+    const reset = st.pieces.filter((x) => x.tpl && x.locked).map((x) => x.name);
+    st.pieces.forEach((x) => { if (x.tpl) x.locked = false; });
+    st.product.params[type] = p;
+    switchType(st.product, type);
+    syncTemplate(st, changed);
+    return { changed: true, reset };
+  }
   function missing(it) {
     const need = it.type === 'round' ? ['D', 'H'] : it.type === 'square' ? ['L'] : it.type === 'storage' ? ['L', 'H'] : ['L', 'W', 'H'];
     if(it.type==='irregular') {
@@ -2050,7 +2075,10 @@
     state:()=>S, library:lib, types:T.TYPES, defaults, variantOf, printHTML, toast,
     identify:fileConfig=>VI.recognizeFile(fileConfig.file,{...AI,...fileConfig.options}),
     provider:()=>AI.model, settings(){setView('batch');$('#bApi').open=true;},
-    load(st,step){S=normalize(clone(st));S.ui.view='price';S.ui.step=step;renderAll();},
+    adapt, front:T.front, normalize:st=>autoAcc(normalize(clone(st))),
+    fabric:name=>fabricLibrary.find(f=>f.name===name||fabricLabel(f)===name),
+    patch(fn){fn(S);renderTypes();renderParams();renderFabrics();renderPieces();renderAccs();renderProcs();bindStatic();recompute(true);},
+    load(st,step){S=autoAcc(normalize(clone(st)));S.ui.view='price';S.ui.step=step;renderAll();},
     inspect(st,doc){
       const prev=[S,R,CUT];
       try {
@@ -2062,7 +2090,7 @@
   });
 
   // 首次打开时让随尺寸辅料默认自动
-  S.accessories.forEach((a) => { if (a.auto && a.autoOn == null) a.autoOn = true; });
+  autoAcc(S);
   renderAll();
   initBatch();
   fetchFx();

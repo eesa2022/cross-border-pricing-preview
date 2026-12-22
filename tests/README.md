@@ -8,7 +8,7 @@ node tests/dimensions.cjs
 node tests/production.cjs
 ```
 
-安装 playwright-core 并准备本机 Chrome 后，可运行 `node tests/flow.cjs`。该脚本在独立浏览器上下文测试本地页面，模拟打印事件，将排料截图和 Excel 存入临时目录，不访问识图接口。
+安装 playwright-core 并准备本机 Chrome 后，可运行 `node tests/flow.cjs`、`node tests/workshop.cjs`（生产货单主流程）和 `node tests/orders.cjs`（货单与方案一致性、旧样复用、改版、多标签页）。脚本在独立浏览器上下文测试本地页面，模拟打印事件，flow 会将排料截图和 Excel 存入临时目录，不访问识图接口。
 
 ## 复核样例
 

@@ -41,7 +41,10 @@ const {pathToFileURL}=require('node:url');
     assert.equal(await p.locator('#print h1').count(),3);
     await p.reload();await open();
     assert.match(await p.textContent('#workTotals'),/350/);
-    await act('revise');await open();await act('freeze');
+    await act('revise');await open();
+    // 新版本不沿用上一版的核对结论
+    assert.equal(await p.inputValue('[data-work-field=resolution]'),'');
+    await fill('resolution','V2 已核对');await act('freeze');
     assert.equal(await p.locator('#workVersion option').count(),2);
     await act('settings');
     await p.fill('#aiKey','sk-test');
