@@ -23,6 +23,7 @@
     <button data-view="cut">下料表</button>
     <button data-view="market">跨境选品</button>
     <button data-view="batch">批量识别</button>
+    <button data-view="work">生产货单</button>
   </nav>
   <label class="scheme">
     <span>方案</span>
@@ -411,6 +412,7 @@
 </section>
 </div>
 
+<div class="view" data-view="work" hidden><div id="workshop"></div></div>
 <!-- ============ 批量识别 ============ -->
 <div class="view" data-view="batch" hidden>
 <section class="card batch" id="m8">
@@ -509,13 +511,15 @@
 <script src="js/packing.js?v=pattern1"></script>
 <script src="js/dimensions.js?v=edges1"></script>
 <script src="js/solid.js?v=touch1"></script>
-<script src="js/vision.js?v=section1"></script>
+<script src="js/vision.js?v=orders1"></script>
 <script src="js/packer.js?v=pattern1"></script>
 <script src="js/cutplan.js?v=pattern1"></script>
 <script src="js/pricing.js"></script>
 <script src="js/market.js"></script>
 <script src="js/xlsx.js"></script>
 <script src="js/drawing.js?v=arc2"></script>
-<script src="js/app.js?v=pattern1"></script>
+<link rel="stylesheet" href="css/workshop.css">
+<script src="js/workshop.js"></script>
+<script src="js/app.js?v=orders1"></script>
 </body>
 </html>

@@ -177,7 +177,7 @@ materials 提取有依据的面料、涂层、可见辅料及工艺线索，区�
     const body = {
       model: cfg.model || MODELS[0][0],
       max_tokens: 16000,
-      output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
+      output_config: { effort: 'medium', format: { type: 'json_schema', schema: cfg.orderSchema || SCHEMA } },
       messages: [{ role: 'user', content }],
     };
     // 模型拒答时由服务端自动换备用模型重试（Haiku 不支持）
@@ -217,7 +217,7 @@ materials 提取有依据的面料、涂层、可见辅料及工艺线索，区�
   }
 
   async function recognizeChat(file, cfg) {
-    const content = [{ type: 'text', text: PROMPT + `\n\n仅输出 JSON，格式如下：\n${JSON.stringify(SCHEMA)}\n文件名：${file.name}` }];
+    const content = [{ type: 'text', text: (cfg.orderPrompt || PROMPT) + `\n\n仅输出 JSON，格式如下：\n${JSON.stringify(cfg.orderSchema || SCHEMA)}\n文件名：${file.name}` }];
     if (isPdf(file)) {
       if (file.size > 100 * 1024 * 1024) throw new Error('PDF 超过 100 MiB，请拆分后再识别');
       const form = new FormData();
@@ -228,6 +228,7 @@ materials 提取有依据的面料、涂层、可见辅料及工艺线索，区�
       if (ocr.pages.some((page) => page.finish_reason === 'length')) throw new Error('PDF 识别结果不完整，请拆分后重试');
       const pages = ocr.pages.map((page) => page.text.replace(/<｜box｜>[\s\S]*?<｜\/box｜>/g, '')
         .replace(/<｜\/?ref｜>/g, '')).join('\n\n').trim();
+      if (!pages && cfg.orderSchema) throw Error('未识别到文字');
       if (!pages) return { items: [], note: 'PDF 未识别到文字' };
       content.push({ type: 'text', text: `以下是待提取的 PDF 原文：\n${pages}` });
     } else if (isImage(file)) {
@@ -244,7 +245,14 @@ materials 提取有依据的面料、涂层、可见辅料及工艺线索，区�
     }));
     const choice = result.choices?.[0];
     if (choice?.finish_reason === 'length') throw new Error('内容太多，输出被截断：请拆分文件后再识别');
+    if(cfg.orderSchema) return orderJSON(choice?.message?.content);
     return parseResult(choice?.message?.content, file.name, result);
+  }
+
+  function orderJSON(text) {
+    const data=JSON.parse(String(text).trim().replace(/^```(?:json)?/i,'').replace(/```$/,''));
+    if(!data || typeof data.name!=='string') throw Error('货单识别失败，请检查图片');
+    return data;
   }
 
   function parseResult(text, fileName, response) {
@@ -269,7 +277,7 @@ materials 提取有依据的面料、涂层、可见辅料及工艺线索，区�
     if (isPdf(file)) block = await pdfBlock(file);
     else if (isImage(file)) block = await imageBlock(file);
     else throw new Error('只支持图片（JPG/PNG/WebP）和 PDF');
-    const content = [block, { type: 'text', text: PROMPT + `\n\n文件名：${file.name}` }];
+    const content = [block, { type: 'text', text: (cfg.orderPrompt || PROMPT) + `\n\n文件名：${file.name}` }];
     let j;
     try {
       j = await callApi(cfg, content, true);
@@ -281,6 +289,7 @@ materials 提取有依据的面料、涂层、可见辅料及工艺线索，区�
     if (j.stop_reason === 'refusal') throw new Error('模型拒绝处理这份文件');
     if (j.stop_reason === 'max_tokens') throw new Error('内容太多，输出被截断：请拆分文件后再识别');
     const text = (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+    if(cfg.orderSchema) return orderJSON(text);
     return parseResult(text, file.name, j);
   }
 

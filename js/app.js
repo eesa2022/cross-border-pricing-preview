@@ -409,6 +409,7 @@
     $$('.views button').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
     $$('.view').forEach((el) => (el.hidden = el.dataset.view !== v));
     $('#mbar').hidden = v !== 'price';
+    if (v === 'work') workshop.render();
     if (v === 'cut') renderCut();
     if (v === 'price') renderPack();
     window.scrollTo({ top: 0 });
@@ -486,8 +487,8 @@
   }
   function reqHtml(sp = S.cut.showPrice, rows = CUT.req) {
     return `<div class="table-wrap"><table class="grid ct"><thead><tr><th>类别</th><th>名称</th><th>规格</th><th class="r">单件用量</th><th class="r">领料数量</th>${sp ? '<th class="r">单价</th><th class="r">金额</th>' : ''}<th>备注</th></tr></thead><tbody>
-      ${rows.map((r) => `<tr><td>${r.kind}</td><td>${esc(r.name)}</td><td>${esc(r.spec || '')}</td><td class="r mono">${r.kind === '包材' && r.name === '外箱' ? '—' : fmt(r.per, 3).replace(/\.?0+$/, '')} ${r.kind === '包材' && r.name === '外箱' ? '' : r.unit}</td>
-        <td class="r mono"><b>${r.unit === '米' ? fmt(r.qty, 1) : r.qty}</b> ${r.unit}</td>${sp ? `<td class="r mono">${cny(r.price)}</td><td class="r mono">${cny(r.amount)}</td>` : ''}<td class="muted small">${esc(r.note || (r.kind === '辅料' ? `按 ${CUT.sets} 套` : ''))}</td></tr>`).join('')}
+      ${rows.map((r) => `<tr><td>${r.kind}</td><td>${esc(r.name)}</td><td>${esc(r.spec || '')}</td><td class="r mono">${r.kind === '包材' && r.name === '外箱' ? '—' : fmt(r.per, 3).replace(/\.?0+$/, '')} ${r.kind === '包材' && r.name === '外箱' ? '' : esc(r.unit)}</td>
+        <td class="r mono"><b>${r.unit === '米' ? fmt(r.qty, 1) : r.qty}</b> ${esc(r.unit)}</td>${sp ? `<td class="r mono">${cny(r.price)}</td><td class="r mono">${cny(r.amount)}</td>` : ''}<td class="muted small">${esc(r.note || (r.kind === '辅料' ? `按 ${CUT.sets} 套` : ''))}</td></tr>`).join('')}
       </tbody></table></div>`;
   }
   function renderCut() {
@@ -1195,7 +1196,7 @@
         <td>${inp(`accessories.${i}.name`, a.name, 'text')}</td>
         <td>${inp(`accessories.${i}.spec`, a.spec, 'text')}</td>
         <td class="r">${inp(`accessories.${i}.price`, a.price)}</td>
-        <td><select data-k="accessories.${i}.unit" class="sel sm">${['米', '条', '个', '套', '对', '张'].map((u) => `<option ${u === a.unit ? 'selected' : ''}>${u}</option>`).join('')}</select></td>
+        <td><select data-k="accessories.${i}.unit" class="sel sm">${[...new Set([a.unit,'米','条','个','套','对','张','片','组','只'])].map((u) => `<option ${u === a.unit ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select></td>
         <td class="r"><div class="usage">${inp(`accessories.${i}.usage`, a.usage)}
           ${a.auto ? `<label class="mini" title="用量随成品尺寸自动计算"><input type="checkbox" data-k="accessories.${i}.autoOn" ${a.autoOn ? 'checked' : ''}>随尺寸</label><span class="muted tiny" data-o="accAuto-${a.id}"></span>` : ''}</div></td>
         <td class="r">${inp(`accessories.${i}.weight`, a.weight)}</td>
@@ -1733,7 +1734,7 @@
         ${S.pieces.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(fabricLabel(getFab(x.fabric)))}</td><td>${x.l}×${x.w}</td><td>${x.seam}</td><td>${x.qty}</td><td>${r2(pos(x.l) + 2 * pos(x.seam))}×${r2(PK.cutWidth(x))}</td></tr>`).join('')}</table>
         ${R.fabrics.filter(f=>f.pieces).map(f=>`<div class="svgp">${esc(f.name)}${patternGuide(f.pack)}${packSvg(f.pack,{width:640,fabric:getFab(f.id)})}</div>`).join('')}
         <h2>辅料</h2><table><tr><th>辅料</th><th>规格</th><th>单价</th><th>用量</th><th>小计</th></tr>
-        ${S.accessories.filter((a) => a.on).map((a) => { const r = R.accRows[S.accessories.indexOf(a)]; return `<tr><td>${esc(a.name)}</td><td>${esc(a.spec)}</td><td>${cny(a.price)}/${a.unit}</td><td>${r.usage}</td><td>${cny(r.sub)}</td></tr>`; }).join('')}</table>
+        ${S.accessories.filter((a) => a.on).map((a) => { const r = R.accRows[S.accessories.indexOf(a)]; return `<tr><td>${esc(a.name)}</td><td>${esc(a.spec)}</td><td>${cny(a.price)}/${esc(a.unit)}</td><td>${r.usage}</td><td>${cny(r.sub)}</td></tr>`; }).join('')}</table>
         <h2>工序</h2><table><tr><th>工序</th><th>计价</th><th>费率</th><th>单件</th></tr>
         ${S.processes.filter((x) => x.on).map((x) => `<tr><td>${esc(x.name)}</td><td>${PR.PROC_MODES[x.mode].label}</td><td>${x.rate}</td><td>${cny(R.procRows[S.processes.indexOf(x)].sub)}</td></tr>`).join('')}</table>
         <h2>包装与装箱</h2><table><tr><th>单品包装</th><td>${esc(S.packaging.unit.kind || '')} ${pos(S.packaging.unit.L)}×${pos(S.packaging.unit.W)}×${pos(S.packaging.unit.H)}cm · ${pos(S.packaging.unit.g)}g · ${cny(pos(S.packaging.unit.price))}/个</td></tr>
@@ -1745,6 +1746,9 @@
         <tr><th>美元（汇率 ${c.fx}）</th><td>普票 ${usd(c.usd.plain)} · 含税含运 ${usd(c.usd.vat)}</td></tr>
         <tr><th>订单合计（${R.order.qty} 件）</th><td>出厂成本 ${cny(R.order.cost)} · 普票总额 ${cny(R.order.plain)} · 含税含运总额 ${cny(R.order.vat)}</td></tr></table></div>`;
     }
+    printHTML(h);
+  }
+  function printHTML(h) {
     $('#print').innerHTML = h;
     document.body.classList.add('printing');
     const done = () => { document.body.classList.remove('printing'); window.removeEventListener('afterprint', done); };
@@ -1780,8 +1784,8 @@
   const dimText = (it) => bFields(it.type).map(([k]) => k==='F'&&!pos(it.F)?'估'+T.front(it):pos(it[k])).join('×') + 'cm';
 
   /* 用当前方案做模板，只换款式、尺寸和数量 */
-  function variantOf(it) {
-    const st = clone(S);
+  function variantOf(it, base=S) {
+    const st = clone(base);
     st.id = uid('s');
     st.name = `${it.name} ${dimText(it)}`;
     st.updated = Date.now();
@@ -2041,6 +2045,21 @@
   /* 窗口变化时重画排料图 */
   window.addEventListener('resize', debounce(() => R && renderPack(), 200));
   window.addEventListener('beforeunload', () => store.set(KEY_CUR, S));
+
+  const workshop = window.Workshop?.({
+    state:()=>S, library:lib, types:T.TYPES, defaults, variantOf, printHTML, toast,
+    identify:fileConfig=>VI.recognizeFile(fileConfig.file,{...AI,...fileConfig.options}),
+    provider:()=>AI.model, settings(){setView('batch');$('#bApi').open=true;},
+    load(st,step){S=normalize(clone(st));S.ui.view='price';S.ui.step=step;renderAll();},
+    inspect(st,doc){
+      const prev=[S,R,CUT];
+      try {
+        S=clone(st); R=calc(S,false);
+        const plan=cutCompute();
+        return {result:R,plan,html:doc==='cut'?cutPrintHtml(true):doc==='materials'?materialPrintHtml():''};
+      } finally { [S,R,CUT]=prev; }
+    }
+  });
 
   // 首次打开时让随尺寸辅料默认自动
   S.accessories.forEach((a) => { if (a.auto && a.autoOn == null) a.autoOn = true; });
