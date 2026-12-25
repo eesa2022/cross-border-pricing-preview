@@ -14,20 +14,23 @@ window.DrawingEditor=function(p,commit,select,history,redo,travel){
   root.classList.add('sketch');
   tools.hidden=body.hidden=false;
   tools.innerHTML=`<div class="drawRow">${btn('flatView','平面编辑')}${btn('view3','3D 预览')}${btn('expandDraw','全屏')}</div>
-    <div class="drawRow">${btn('backDraw','撤销')}${btn('redoDraw','重做')}${btn('fitDraw','复位')}${btn('hideDraw','隐藏尺寸')}</div>`;
+    <div class="drawRow">${btn('backDraw','撤销')}${btn('redoDraw','重做')}${btn('fitDraw','复位')}${btn('hideDraw','隐藏尺寸')}</div>
+    <div class="drawRow planTurns">${btn('turnLeft','↶ 90°')}<output id="planAngle">0°</output>${btn('turnRight','↷ 90°')}</div>`;
   body.innerHTML=`<div id="paper"><svg id="canvasTop" aria-label="编辑罩子轮廓"></svg></div>
     <div id="drawMessage" role="status"></div><div id="drawSheet" hidden></div>
     <div id="drawMenu" class="drawRow">${btn('presetDraw','选择形状')}${btn('freeDraw','自由绘制')}${btn('finishDraw','确认并核价')}</div>
     <div id="drawStats"></div>`;
   const svg=$('#canvasTop'), sheet=$('#drawSheet'), message=$('#drawMessage'), menu=$('#drawMenu');
-  let zoom=1,dx=0,dy=0,frame,active=null,free=null,preview=null,gesture=null,hidden=root.classList.contains('noMeasurements');
+  let angle=0,zoom=1,dx=0,dy=0,frame,active=null,free=null,preview=null,gesture=null,hidden=root.classList.contains('noMeasurements');
   const fingers=new Map(), distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
   const middle=(a,b)=>a.map((x,k)=>(x+b[k])/2);
   const note=t=>{message.textContent=t;};
-  function reset(){zoom=1;dx=dy=0;}
+  const turn=([x,y],a)=>[x*Math.cos(a)-y*Math.sin(a),x*Math.sin(a)+y*Math.cos(a)];
+  const direction=(a,b)=>Math.atan2(b[1]-a[1],b[0]-a[0]);
+  function reset(){angle=0;zoom=1;dx=dy=0;}
   function close(){
     active=preview=free=null;sheet.hidden=true;sheet.innerHTML='';menu.hidden=false;
-    note('点 ＋ 加点 · 拖动编号移动 · 点边改长度 (cm)');
+    note('拖图形旋转 · 拖空白平移 · 双指缩放旋转 · 点边改长 · 拖编号改形');
     update();
   }
   function update(){
@@ -42,20 +45,28 @@ window.DrawingEditor=function(p,commit,select,history,redo,travel){
     if(!w||!h)return;
     const model=Outline.measure(preview||p);
     if(!locked){
-      const extra=model.segments.filter(e=>e.ctrl).map(e=>e.ctrl);
-      const cx=model.x+model.width/2,cy=model.y+model.height/2;
-      const k=free?Math.min(w/180,h/150):Math.min((w-80)/model.width,(h-88)/model.height,
-        ...extra.flatMap(([x,y])=>[(w/2-24)/Math.abs(x-cx),(h/2-24)/Math.abs(y-cy)]));
-      frame={k:k*zoom,x:w/2+dx-(free?0:cx)*k*zoom,y:h/2+dy-(free?0:cy)*k*zoom};
+      const center=free?[0,0]:[model.x+model.width/2,model.y+model.height/2];
+      const corners=free?[[90,75]]:model.points.concat(model.segments.filter(e=>e.ctrl).map(e=>e.ctrl));
+      let rx=1,ry=1;
+      for(const [x,y] of corners){
+        const [u,v]=turn([x-center[0],y-center[1]],angle);
+        rx=Math.max(rx,Math.abs(u));ry=Math.max(ry,Math.abs(v));
+      }
+      const fit=free?Math.min(w/180,h/150):Math.max(.01,Math.min((w/2-40)/rx,(h/2-44)/ry));
+      frame={k:fit*zoom,fit,center,x:w/2+dx,y:h/2+dy};
     }
-    const map=([x,y])=>[frame.x+x*frame.k,frame.y+y*frame.k];
+    $('#planAngle').textContent=((Math.round(angle*180/Math.PI)%360+360)%360)+'°';
+    const map=([x,y])=>{
+      const [u,v]=turn([x-frame.center[0],y-frame.center[1]],angle);
+      return [frame.x+u*frame.k,frame.y+v*frame.k];
+    };
     const pts=(free||model.handles).map(map);
     let lines='',tags='',dots='';
     const dot=([x,y],i)=>`<g data-node="${i}" transform="translate(${x} ${y})"><circle r="21" fill="transparent"/><circle r="16" fill="${active?.node===i?'#b45309':'#08766e'}" stroke="white" stroke-width="2"/><text y="5" fill="white">${i+1}</text></g>`;
     if(free){
       lines=`<polyline points="${pts.join(' ')}" stroke="#0f766e" stroke-width="3" fill="none"/>`;
     }else{
-      lines=`<polygon points="${model.points.map(map).join(' ')}" fill="#d1f2ed" />`;
+      lines=`<polygon data-spin="" points="${model.points.map(map).join(' ')}" fill="#d1f2ed" />`;
       const occupied=pts.map(([x,y])=>[x,y,19,19]);
       model.segments.forEach(e=>{
         occupied.push([...map(e.mid),15,15]);
@@ -189,14 +200,18 @@ window.DrawingEditor=function(p,commit,select,history,redo,travel){
     });
   };
   const local=e=>{const r=svg.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top];};
-  const world=([x,y])=>[(x-frame.x)/frame.k,(y-frame.y)/frame.k];
+  const world=([x,y])=>turn([x-frame.x,y-frame.y],-angle).map((v,i)=>frame.center[i]+v/frame.k);
   svg.onpointerdown=e=>{
     if(e.button!==0)return;
+    if(fingers.size>=2||!frame)return;
     const start=local(e);
     svg.setPointerCapture(e.pointerId);fingers.set(e.pointerId,start);
     if(fingers.size>1){
       const [a,b]=fingers.values();
-      gesture={pinch:true,start:middle(a,b),dist:distance(a,b)||1,zoom,dx,dy};return;
+      if(gesture?.draft)restoreDraft(gesture);
+      else if(sheet.hidden)preview=null;
+      const mid=middle(a,b);
+      gesture={pinch:true,start:mid,dist:distance(a,b)||1,angle,bearing:direction(a,b),k:frame.k,offset:[mid[0]-frame.x,mid[1]-frame.y]};return;
     }
     const tag=e.target.closest('g')?.dataset||{};
     // The open edge panel owns a draft until the user confirms or cancels.
@@ -207,7 +222,8 @@ window.DrawingEditor=function(p,commit,select,history,redo,travel){
       return;
     }
     if(!sheet.hidden&&!free){close();return;}
-    gesture={start,tag,dx,dy};
+    const center=[frame.x,frame.y];
+    gesture={start,tag,dx,dy,angle,center,spin:!free&&e.target.hasAttribute('data-spin')};
   };
   svg.onpointermove=e=>{
     if(!fingers.has(e.pointerId)||!gesture)return;
@@ -215,23 +231,31 @@ window.DrawingEditor=function(p,commit,select,history,redo,travel){
     fingers.set(e.pointerId,pos);
     if(g.pinch){
       const [a,b]=fingers.values(),mid=middle(a,b);
-      zoom=Math.min(6,Math.max(.5,g.zoom*distance(a,b)/g.dist));
-      const ratio=zoom/g.zoom;
-      dx=g.dx+mid[0]-g.start[0]+(g.start[0]-svg.clientWidth/2-g.dx)*(1-ratio);
-      dy=g.dy+mid[1]-g.start[1]+(g.start[1]-svg.clientHeight/2-g.dy)*(1-ratio);
+      const delta=direction(a,b)-g.bearing;
+      angle=g.angle+delta;
+      paint();
+      zoom=Math.min(6,Math.max(.5,g.k/frame.fit*distance(a,b)/g.dist));
+      const [ox,oy]=turn(g.offset,delta),ratio=frame.fit*zoom/g.k;
+      dx=mid[0]-svg.clientWidth/2-ox*ratio;
+      dy=mid[1]-svg.clientHeight/2-oy*ratio;
       paint();return;
     }
     if(!g.moved&&distance(pos,g.start)<5)return;
     g.moved=true;
     const {node,bend}=g.tag,ux=pos[0]-g.start[0],uy=pos[1]-g.start[1];
+    if(g.spin){
+      angle=g.angle+(distance(g.center,g.start)<24?ux*.015:direction(g.center,pos)-direction(g.center,g.start));
+      paint();return;
+    }
     if(free||node==null&&bend==null){dx=g.dx+ux;dy=g.dy+uy;paint();return;}
+    const [mx,my]=turn([ux,uy],-angle);
     const base=g.draft||p,m=Outline.measure(base),pts=m.handles,q=clone(base),i=+(node??bend);
     if(node!=null){
-      pts[i]=[r2(pts[i][0]+ux/frame.k),r2(pts[i][1]+uy/frame.k)];
+      pts[i]=[r2(pts[i][0]+mx/frame.k),r2(pts[i][1]+my/frame.k)];
       q.coords=pts.join(';');
     }else{
       const [x,y]=m.segments[i].ctrl,a=pts[i],b=pts[(i+1)%pts.length],d=distance(a,b);
-      const u=x+ux/frame.k-a[0],v=y+uy/frame.k-a[1],X=b[0]-a[0],Y=b[1]-a[1];
+      const u=x+mx/frame.k-a[0],v=y+my/frame.k-a[1],X=b[0]-a[0],Y=b[1]-a[1];
       const h=(X*v-Y*u)/d,c=q.curves[i];
       c.h=c.kind==='arc'?Math.max(-d/2,Math.min(d/2,h)):h/2;
       if(c.kind==='bezier')c.shift=(X*u+Y*v)/d-d/2;
@@ -284,6 +308,8 @@ window.DrawingEditor=function(p,commit,select,history,redo,travel){
     close();travel(history,redo);
   };
   $('#redoDraw').onclick=()=>{close();travel(redo,history);};
+  $('#turnLeft').onclick=()=>{angle-=Math.PI/2;paint();};
+  $('#turnRight').onclick=()=>{angle+=Math.PI/2;paint();};
   $('#fitDraw').onclick=()=>{reset();paint();};
   $('#hideDraw').onclick=()=>{$('#toggleDimensions').click();hidden=root.classList.contains('noMeasurements');update();};
   function view(solid){

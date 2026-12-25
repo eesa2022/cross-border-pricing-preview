@@ -119,14 +119,18 @@
     return {points,handles:raw,edges,x,y,width:Math.max(...xs)-x,height:Math.max(...ys)-y,area:Math.abs(area)/2,depth,stem,left};
   }
 
-  function draw(p, frame = measure(p)) {
+  function draw(p, frame = measure(p), angle=0) {
     const m=frame, shape=measure(p);
-    const plot=([x,y])=>[160+(x-m.x-m.width/2)*scale,100+(y-m.y-m.height/2)*scale];
-    const controlPoints=(m.segments||[]).filter(e=>e.ctrl).map(e=>e.ctrl);
-    const scale=Math.min(240/m.width,135/m.height,...controlPoints.flatMap(([x,y])=>
+    const c=Math.cos(angle),s=Math.sin(angle);
+    const scale=Math.min(240/(m.width*Math.abs(c)+m.height*Math.abs(s)),135/(m.width*Math.abs(s)+m.height*Math.abs(c)),
+      ...(m.segments||[]).filter(e=>e.ctrl).flatMap(({ctrl:[x,y]})=>
       [135/Math.abs(x-m.x-m.width/2),80/Math.abs(y-m.y-m.height/2)]));
+    const plot=([x,y])=>{
+      x-=m.x+m.width/2;y-=m.y+m.height/2;
+      return [160+(c*x-s*y)*scale,100+(s*x+c*y)*scale];
+    };
     const points = p.preview || shape.handles;
-    const pts=points.map(([x,y])=>[160+(x-m.x-m.width/2)*scale,100+(y-m.y-m.height/2)*scale]);
+    const pts=points.map(plot);
     const editable = true;
     const edges = editable ? pts.map(([x,y], i) => {
       const j = (i+1) % pts.length;
@@ -154,7 +158,19 @@
 
   function edit(host, p, commit, toast, live, select) {
     let drag;
+    const rotate=a=>{
+      host.angle=a;
+      host.innerHTML=draw(p,undefined,a);
+    };
+    if(p.mode==='tee')document.querySelector('#teeTurns').onclick=e=>{
+      const n=e.target.dataset.turn;
+      if(n!=null&&!drag)rotate(+n?(host.angle||0)+n*Math.PI/2:0);
+    };
     host.onpointerdown = event => {
+      if(!drag && event.button===0 && p.mode==='tee' && event.target.matches('svg[data-scale] > polygon')){
+        drag={id:event.pointerId,spin:true,x:event.clientX,angle:host.angle||0};
+        host.setPointerCapture(event.pointerId);event.preventDefault();return;
+      }
       const handle = event.target.closest('[data-point],[data-edge],[data-curve]');
       if (!handle || event.button !== 0 || drag) return;
       const frame = measure(p);
@@ -179,7 +195,9 @@
     host.onpointermove = event => {
       if (!drag || event.pointerId !== drag.id) return;
       const {x,y,origin,pixels,points,i,frame} = drag;
-      const dx = event.clientX-x, dy = event.clientY-y;
+      if(drag.spin)return rotate(drag.angle+(event.clientX-x)*.013);
+      const a=host.angle||0,u=event.clientX-x,v=event.clientY-y;
+      const dx=u*Math.cos(a)+v*Math.sin(a),dy=v*Math.cos(a)-u*Math.sin(a);
       if (!drag.moved && Math.hypot(dx,dy)<3) return;
       drag.moved = true;
       if (p.mode === 'tee') {
@@ -197,7 +215,7 @@
         else depth = clamp(yNew, 1, bottom - 1);
         drag.tee = {L:right-left, W:bottom-top, depth:depth-top, left:innerLeft-left, stem:innerRight-innerLeft};
         const preview = measure({...p,...drag.tee}).handles.map(([x,y])=>[x+left,y+top]);
-        host.innerHTML = draw({...p,preview},frame);
+        host.innerHTML = draw({...p,preview},frame,host.angle);
         live?.(drag.tee);
         return;
       }
@@ -210,7 +228,7 @@
       }else points[i]=q;
       const next={coords:points.join('\n'),curves:drag.curves};
       try {
-        host.innerHTML=draw({...p,...next},frame);
+        host.innerHTML=draw({...p,...next},frame,host.angle);
         drag.next=next;drag.error=null;live?.(next);
       }catch(err){drag.error=err.message;}
     };
@@ -218,7 +236,8 @@
       if (!drag || event.pointerId !== drag.id) return;
       const last = drag;
       drag = null;
-      host.innerHTML = draw(p);
+      rotate(host.angle||0);
+      if(last.spin)return;
       if(last.error){live?.(p);toast(last.error);}
       else if(last.moved)commit(last.tee||last.next);
       if(!last.error && (!last.adding || last.moved))select?.(last.i);
@@ -226,7 +245,7 @@
     host.onpointercancel = host.onlostpointercapture = event => {
       if (drag && drag.id === event.pointerId) {
         drag = null;live?.(p);
-        host.innerHTML = draw(p);
+        rotate(host.angle||0);
       }
     };
   }

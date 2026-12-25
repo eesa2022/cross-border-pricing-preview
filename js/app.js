@@ -383,7 +383,10 @@
       const m = window.Outline.measure(p);
       $('#shapeNote').textContent = p.mode === 'tee' ? `实际横梁进深 ${+m.depth.toFixed(2)} cm，竖身宽 ${+m.stem.toFixed(2)} cm，左伸 ${+m.left.toFixed(2)} cm，右伸 ${+(m.width-m.left-m.stem).toFixed(2)} cm（超出范围自动限位）` : '当前轮廓 · ' + m.edges.length + ' 条边';
     }
-    $('#schemSvg').innerHTML = SC.render(type, p);
+    const flat=$('#schemSvg'),tee=type==='irregular'&&p.mode==='tee';
+    $('#teeTurns').hidden=!tee;
+    if(!tee)flat.angle=0;
+    flat.innerHTML = tee?Outline.draw(p,undefined,flat.angle):SC.render(type,p);
     if($('#pointList'))highlightPoint();
     window.CoverView(type,p,next=>{
       if(drawing && type==='irregular' && p.mode==='custom')return drawing.apply3D(next);
@@ -1808,12 +1811,12 @@
     else if (kind === 'cut') h = cutPrintHtml();
     else if (kind === 'quote') {
       const rows = quoteRows();
-      h = `<div class="doc"><h1>${esc(rows[0][0])}</h1><div class="schemp">${$('#schemSvg').innerHTML}<div>${esc(SC.caption(S.product.type, S.product.params[S.product.type], T.TYPES[S.product.type].name))}</div></div><table>${rows.slice(1).map((r) => r.length ? `<tr><th>${esc(r[0])}</th><td>${esc(r[1] || '')}</td></tr>` : '<tr class="gap"><td colspan="2"></td></tr>').join('')}</table>
+      h = `<div class="doc"><h1>${esc(rows[0][0])}</h1><div class="schemp">${SC.render(S.product.type,S.product.params[S.product.type])}<div>${esc(SC.caption(S.product.type, S.product.params[S.product.type], T.TYPES[S.product.type].name))}</div></div><table>${rows.slice(1).map((r) => r.length ? `<tr><th>${esc(r[0])}</th><td>${esc(r[1] || '')}</td></tr>` : '<tr class="gap"><td colspan="2"></td></tr>').join('')}</table>
         <p class="sign">报价方（盖章）：＿＿＿＿＿＿＿　　　客户确认：＿＿＿＿＿＿＿</p></div>`;
     } else {
       const t = T.TYPES[S.product.type];
       h = `<div class="doc"><h1>成本核算表</h1><p>${esc(productionName())} · ${t.name} · ${new Date().toLocaleDateString('zh-CN')} · 数量 ${R.pkg.qty} 件</p>
-        <div class="schemp">${$('#schemSvg').innerHTML}<div>${esc(productionSpec())}</div></div>
+        <div class="schemp">${SC.render(S.product.type,S.product.params[S.product.type])}<div>${esc(productionSpec())}</div></div>
         <h2>面料</h2><table><tr><th>面料</th><th>门幅</th><th>单价</th><th>单件用布</th><th>备料占布率</th><th>成本</th></tr>
         ${R.fabrics.filter((f) => f.pieces).map((f) => `<tr><td>${esc(f.name)}</td><td>${getFab(f.id).width}cm</td><td>${cny(f.price)}</td><td>${fmt(f.perUnitM, 3)} 米</td><td>${pct(f.pack.utilization)}</td><td>${cny(f.cost)}</td></tr>`).join('')}</table>
         <h2>裁片</h2><table><tr><th>裁片</th><th>面料</th><th>净尺寸</th><th>缝份</th><th>数量</th><th>缩水前备料尺寸</th></tr>
@@ -2178,4 +2181,59 @@
   renderAll();
   initBatch();
   fetchFx();
+})();
+
+// Inspect flat patterns without altering the production layout or print data.
+(()=>{
+  const dialog=document.createElement('dialog');
+  dialog.className='planViewer';
+  dialog.innerHTML='<nav></nav><section></section>';
+  document.body.append(dialog);
+  const stage=dialog.querySelector('section');
+  let angle=0,zoom=1,svg,start,pan=false,x=0,y=0;
+  function fit(){
+    if(!dialog.open)return;
+    const {width:w,height:h}=svg.viewBox.baseVal;
+    const c=Math.abs(Math.cos(angle)),s=Math.abs(Math.sin(angle));
+    const scale=zoom*Math.min(stage.clientWidth/(w*c+h*s),stage.clientHeight/(w*s+h*c));
+    Object.assign(svg.style,{width:w*scale+'px',height:h*scale+'px',transform:'translate(-50%,-50%) translate('+x+'px,'+y+'px) rotate('+angle+'rad)'});
+  }
+  function reset(){angle=x=y=0;zoom=1;pan=false;mode.textContent='当前旋转 · 切换移动';fit();}
+  function button(label,action){
+    const b=document.createElement('button');
+    b.className='btn sm';b.textContent=label;b.onclick=()=>{action();fit();};
+    dialog.querySelector('nav').append(b);return b;
+  }
+  const mode=button('',()=>{pan=!pan;mode.textContent=pan?'当前移动 · 切换旋转':'当前旋转 · 切换移动';});
+  button('↶ 90°',()=>angle-=Math.PI/2);button('↷ 90°',()=>angle+=Math.PI/2);
+  button('−',()=>zoom=Math.max(.5,zoom/1.5));button('＋',()=>zoom=Math.min(30,zoom*1.5));
+  button('复位',reset);button('关闭',()=>dialog.close());
+  stage.onpointerdown=e=>{
+    if(!e.isPrimary)return;
+    stage.setPointerCapture(e.pointerId);start={id:e.pointerId,u:e.clientX,v:e.clientY,angle,x,y};
+  };
+  stage.onpointermove=e=>{
+    if(start?.id!==e.pointerId)return;
+    const dx=e.clientX-start.u;
+    if(pan){x=start.x+dx;y=start.y+e.clientY-start.v;}
+    else angle=start.angle+dx*.013;
+    fit();
+  };
+  stage.onlostpointercapture=()=>start=null;
+  new ResizeObserver(fit).observe(stage);
+  for(const host of document.querySelectorAll('#packSvg,#cutOut,#schemSvg')){
+    function attach(){
+      for(const source of host.querySelectorAll('svg[viewBox]:not([data-scale])')){
+        if(source.parentElement.closest('svg')||source.nextElementSibling?.matches('.openPlan'))continue;
+        const b=document.createElement('button');
+        b.type='button';b.className='btn sm openPlan';b.textContent='放大旋转';
+        b.onclick=()=>{
+          svg=source.cloneNode(true);
+          stage.replaceChildren(svg);dialog.showModal();reset();
+        };
+        source.after(b);
+      }
+    }
+    attach();new MutationObserver(attach).observe(host,{childList:true});
+  }
 })();

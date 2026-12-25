@@ -604,3 +604,19 @@ body:has(.largeDraw) {overflow:hidden}
  .largeDraw .btn {min-height:36px;padding:4px}
  .largeDraw #drawMessage {margin:0}
 }
+
+[data-spin],#schemSvg svg[data-scale] polygon {cursor:grab}
+.sketch.preview3 #drawTools .planTurns {display:none}
+#drawTools .planTurns {justify-content:center;align-items:center}
+#planAngle {min-width:50px;text-align:center;font-weight:bold;color:#08766b}
+@media (orientation:portrait){
+ .schem.largeDraw:not(.preview3){--drawHeight:max(200px,calc(100dvh - 290px))}
+ .schem.largeDraw:has(#drawSheet:not([hidden])){--drawHeight:max(200px,calc(100dvh - 435px))}
+}
+.planViewer {width:96vw;height:94dvh;border:0;border-radius:14px;padding:10px}
+.planViewer[open]{display:flex;flex-direction:column}
+.planViewer::backdrop{background:#102a32a8}
+.planViewer section {position:relative;overflow:hidden;flex:1;touch-action:none;cursor:grab}
+.planViewer svg {position:absolute;left:50%;top:50%;pointer-events:none;max-width:none}
+.planViewer nav {display:flex;flex-wrap:wrap;gap:5px;justify-content:center}
+@media print{.planViewer,.openPlan,#teeTurns{display:none!important}}
