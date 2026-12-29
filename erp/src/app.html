@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>店群批发定制 · 统一 ERP 原型</title>
+<meta name="claude:search" content="布艺批发定制企业的统一 ERP 交互原型，使用模拟数据。可切换老板、运营、业务、跟单、采购、仓库、生产、质检、财务等岗位，跟随一张订单走完核价、打样、定金、采购验布、生产或委外、质检、发货、收款开票和利润复盘，含排产、经营诊断、工资提成、银行对账和财务报表。左侧菜单加数据表格的后台界面，内置完整的布艺排料核价软件。">
+<style>
+:root{--ink:#15262d;--sub:#5b6f78;--bg:#f3f5f6;--card:#fff;--line:#e0e6e9;--pri:#0f766e;--pri2:#e3f4f1;--warn:#b45309;--warn2:#fff4e0;--bad:#b42318;--bad2:#fdecea;--ok:#15803d;--ok2:#e7f6ec;--blue:#1d4ed8;--blue2:#e8eefc}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.55 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg)}
+button,input,select{font:inherit;color:inherit}
+.shell{display:grid;grid-template-columns:212px minmax(0,1fr);min-height:100vh}
+.side{background:#12262c;color:#c9d6da;padding:14px 10px;position:sticky;top:0;height:100vh;overflow:auto}
+.brand{color:#fff;font-weight:700;font-size:15px;padding:4px 8px 2px}
+.brand small{display:block;font-weight:400;color:#8ea3aa;font-size:12px}
+.side h6{margin:14px 8px 4px;font-size:11px;font-weight:500;color:#7d939a;letter-spacing:.08em}
+.nav{display:flex;align-items:center;justify-content:space-between;width:100%;border:0;background:none;color:inherit;text-align:left;padding:7px 10px;border-radius:7px;cursor:pointer}
+.nav:hover{background:#1c343b}.nav.on{background:var(--pri);color:#fff}
+.nav i{font-style:normal;font-size:11px;background:#e2572c;color:#fff;border-radius:9px;padding:0 6px;min-width:18px;text-align:center}
+.main{min-width:0}
+.top{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--card);border-bottom:1px solid var(--line);padding:10px 18px;position:sticky;top:0;z-index:5}
+.search{flex:1;min-width:180px;position:relative}
+.search input{width:100%;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:#f7f9fa}
+.hits{position:absolute;left:0;right:0;top:40px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px #0002;max-height:340px;overflow:auto;z-index:9}
+.hits button{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 12px;cursor:pointer;border-bottom:1px solid #f0f3f4}
+.hits button:hover{background:var(--pri2)}.hits em{font-style:normal;color:var(--sub);font-size:12px;margin-right:8px}
+.who{display:flex;align-items:center;gap:8px}
+.who select{padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.page{padding:18px;max-width:1320px}
+h1{font-size:19px;margin:0 0 2px}.lead{color:var(--sub);margin:0 0 14px}
+h3{font-size:14.5px;margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+.grid{display:grid;gap:14px}.g2{grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:14px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.kpi span{color:var(--sub);font-size:12.5px}.kpi b{display:block;font-size:21px;margin:2px 0;font-variant-numeric:tabular-nums}.kpi em{font-style:normal;color:var(--sub);font-size:12px}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{text-align:left;font-weight:500;color:var(--sub);font-size:12.5px;padding:7px 9px;border-bottom:1px solid var(--line);white-space:nowrap;background:#fafbfc}
+td{padding:8px 9px;border-bottom:1px solid #eef2f3;vertical-align:middle}
+tr.click{cursor:pointer}tr.click:hover td{background:#f7fbfa}
+.r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.mono{font-variant-numeric:tabular-nums;white-space:nowrap}
+.muted{color:var(--sub)}.small{font-size:12.5px}
+.chip{display:inline-block;padding:1px 9px;border-radius:10px;font-size:12px;white-space:nowrap;background:#eef1f3;color:#44565e}
+.chip.ok{background:var(--ok2);color:var(--ok)}.chip.warn{background:var(--warn2);color:var(--warn)}.chip.bad{background:var(--bad2);color:var(--bad)}.chip.blue{background:var(--blue2);color:var(--blue)}.chip.pri{background:var(--pri2);color:var(--pri)}
+.b{border:1px solid var(--line);background:#fff;padding:6px 12px;border-radius:8px;cursor:pointer;white-space:nowrap}
+.b:hover{border-color:#b9c6cb}.b.pri{background:var(--pri);border-color:var(--pri);color:#fff}.b.pri:hover{background:#0c645d}
+.b.sm{padding:3px 9px;font-size:12.5px}.b.lock{border-style:dashed;color:var(--warn);background:var(--warn2);border-color:#e9c98f;white-space:normal;text-align:left}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.sp{justify-content:space-between}
+.note{background:var(--pri2);color:#0b5a53;border-radius:9px;padding:10px 12px;margin:10px 0}
+.note.warn{background:var(--warn2);color:#7c3d06}.note.bad{background:var(--bad2);color:#8f1d14}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.form label{display:grid;gap:4px;font-size:12.5px;color:var(--sub)}
+.form input,.form select{padding:8px 10px;border:1px solid #cfd8dc;border-radius:8px;background:#fff;color:var(--ink);width:100%;min-width:0}
+.steps{display:flex;gap:0;overflow-x:auto;margin:12px 0}
+.steps div{flex:1;min-width:74px;text-align:center;font-size:12px;color:var(--sub);position:relative;padding-top:22px}
+.steps div:before{content:"";position:absolute;top:6px;left:50%;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:#cfd8dc;z-index:1}
+.steps div:after{content:"";position:absolute;top:11px;left:-50%;width:100%;height:2px;background:#dbe2e5}
+.steps div:first-child:after{display:none}
+.steps .done{color:var(--ok)}.steps .done:before,.steps .done:after{background:var(--ok)}
+.steps .now{color:var(--pri);font-weight:600}.steps .now:before{background:var(--pri);box-shadow:0 0 0 4px var(--pri2)}.steps .now:after{background:var(--ok)}
+.drawer{position:fixed;inset:0 0 0 auto;width:min(760px,100vw);background:var(--bg);box-shadow:-18px 0 50px #0003;z-index:20;overflow:auto;padding:18px}
+.mask{position:fixed;inset:0;background:#0b1a1f66;z-index:19}
+.modal{position:fixed;inset:0;display:grid;place-items:center;z-index:40;background:#0b1a1f66;padding:14px}
+.modal>div{background:#fff;border-radius:14px;padding:18px;width:min(720px,100%);max-height:90vh;overflow:auto}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#12262c;color:#fff;padding:10px 16px;border-radius:10px;z-index:60;max-width:min(92vw,640px);opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.on{opacity:1}
+.bar{height:8px;border-radius:5px;background:#e6ecee;overflow:hidden}.bar i{display:block;height:100%;background:var(--pri)}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:12px}
+.tabs button{border:0;background:none;padding:6px 12px;border-radius:8px;cursor:pointer;color:var(--sub)}
+.tabs button.on{background:var(--pri2);color:var(--pri);font-weight:600}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 16px}
+.kv div span{display:block;color:var(--sub);font-size:12px}
+.flowline{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:13px}
+.flowline b{background:var(--pri2);color:var(--pri);padding:2px 9px;border-radius:8px;font-weight:500}
+ul.clean{margin:6px 0;padding-left:18px}ul.clean li{margin:3px 0}
+.modal>div.wide{width:min(980px,100%)}.form .full{grid-column:1/-1}.form textarea{padding:8px 10px;border:1px solid #cfd8dc;border-radius:8px;font:inherit;color:var(--ink);width:100%;resize:vertical}
+.gantt{position:relative;height:14px;background:#edf1f3;border-radius:4px}.gantt i{position:absolute;top:2px;bottom:2px;background:var(--pri);border-radius:3px}.gantt u{position:absolute;top:-3px;bottom:-3px;width:2px;background:#15262d}
+#pw{position:fixed;inset:0;z-index:30;background:#fff;display:flex;flex-direction:column}#pw[hidden]{display:none}#pw iframe{flex:1;width:100%;border:0}
+.pwbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 14px;background:#12262c;color:#fff}.pwbar .muted{color:#a9bcc2}.pwbar .b:not(.pri){color:var(--ink)}.pwbar select{padding:6px 8px;border-radius:7px;border:1px solid #3a5058;background:#fff;color:var(--ink);max-width:180px}
+.mk svg{width:100%;height:auto;max-height:340px;background:#fbfcfc;border:1px solid var(--line);border-radius:8px}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--pri);outline-offset:1px}
+@media print{body>*:not(#app),.side,.top,.page,.drawer,.mask,.modal .b{display:none!important}.modal{position:static;background:none;display:block}.modal>div{max-height:none;width:auto}}
+svg.marker{width:100%;height:auto;background:#fbfcfc;border:1px solid var(--line);border-radius:8px}
+@media(max-width:860px){.shell{grid-template-columns:1fr}.side{position:static;height:auto;display:flex;gap:4px;overflow-x:auto;padding:8px}.side h6,.brand small{display:none}.nav{width:auto;white-space:nowrap;gap:6px}.brand{white-space:nowrap}.page{padding:12px}}
+</style>
+</head>
+<body>
+<div id="app"></div><div id="pw" hidden></div><div id="toast"></div>
+<!--ENGINE-->
+<script>
+'use strict';
+const {fmt,cny,pct,esc,r2}=window.U;
+const $=(s)=>document.querySelector(s);
+let NOW=0;
+const D=(n)=>{const d=new Date();d.setDate(d.getDate()+n);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
+const today=()=>D(NOW);
+const sum=(a,f)=>a.reduce((s,x)=>s+(f?f(x):x),0);
+let DB,ME='boss',VIEW='home',OPEN=null,MODAL=null,FTAB='ar',QF=null,SEEDING=false;
+
+/* ============ 岗位与权限 ============ */
+const ROLE={boss:'老板',ops:'运营',sales:'业务员',mer:'跟单',buyer:'采购',wh:'仓库',prod:'生产主管',qc:'质检',fin:'财务',ext:'外部会计'};
+const MENUS=[
+  ['工作台',[['home','今日待办'],['diag','经营诊断']]],
+  ['销售',[['customers','客户跟进'],['quotes','报价核价'],['pricing','完整核价软件'],['orders','订单']]],
+  ['供应链',[['purchase','采购供应商'],['outs','委外加工'],['sched','工厂排单'],['production','生产质检'],['inventory','仓储现货'],['items','产品物料档案'],['shipping','发货快递']]],
+  ['财务',[['finance','财务中心'],['pay','工资提成'],['report','利润复盘']]],
+  ['系统',[['org','主体店铺权限'],['docs','资料中心'],['audit','审计日志'],['guide','使用说明']]],
+];
+const ACCESS={
+  boss:'*',
+  ops:['home','diag','customers','quotes','pricing','orders','purchase','outs','sched','production','inventory','items','shipping','report','org','docs','guide'],
+  sales:['home','customers','quotes','pricing','orders','sched','inventory','items','shipping','docs','guide'],
+  mer:['home','orders','outs','sched','production','inventory','shipping','docs','guide'],
+  buyer:['home','orders','purchase','outs','sched','inventory','items','production','docs','guide'],
+  wh:['home','orders','purchase','outs','production','inventory','shipping','docs','guide'],
+  prod:['home','orders','sched','production','inventory','docs','guide'],
+  qc:['home','orders','production','docs','guide'],
+  fin:['home','diag','customers','orders','purchase','outs','inventory','finance','pay','report','org','docs','audit','guide'],
+  ext:['finance','guide'],
+};
+/* 动作 → 可操作岗位。收款只能财务确认，收货只能仓库，质检只能质检：经手人和确认人分开 */
+const PERM={
+  'ct.edit':['boss','ops','sales'],'ct.ok':['boss','ops'],'asg':['boss','ops','mer'],'po.new':['buyer'],'bill':['fin'],'item':['boss','ops','buyer'],'prod.edit':['boss','ops','sales'],'step':['prod'],'pick':['wh'],'check':['wh','qc'],'pack':['wh'],
+  'cust':['boss','ops','sales'],'quote':['boss','ops','sales'],'sample':['mer','ops'],'sample.ok':['sales'],'cash.in':['fin'],'credit.pass':['boss'],'void':['boss'],
+  'po.submit':['buyer'],'po.approve':['boss','fin'],'po.receive':['wh'],'lot.qc':['qc'],'lot.return':['buyer'],'po.match':['fin'],'po.pay':['fin'],
+  'out.new':['mer','buyer'],'out.back':['wh'],'wo.issue':['wh'],'wo.finish':['prod'],'qc':['qc'],'ship':['wh'],'invoice':['fin'],'close':['boss','fin'],
+  'after.new':['sales'],'after.ok':['boss'],'after.pay':['fin'],'move.loc':['wh'],'count.new':['wh'],'count.ok':['boss','fin'],'hold':['sales'],
+  'claim.ok':['boss'],'claim.pay':['fin'],'pay.run':['fin'],'pay.ok':['boss'],'pay.pay':['fin'],'lock':['fin'],'fix':['boss','ops'],'cfg':['boss'],
+};
+const PERM_NAME={'ct.edit':'提交、变更合同','ct.ok':'审批合同','asg':'指派订单负责人','po.new':'手工新建采购单','bill':'登记供应商发票','item':'维护供应商和物料','prod.edit':'维护产品和用料配方','step':'工序报工','pick':'拣货','check':'发货复核','pack':'打包','cust':'维护客户与跟进','quote':'报价、转订单','sample':'打样寄样','sample.ok':'登记客户确认样品','cash.in':'确认收款','credit.pass':'信用放行','void':'作废订单','po.submit':'提交采购单','po.approve':'审批采购单','po.receive':'采购收货','lot.qc':'验布','lot.return':'不合格布退货','po.match':'三单匹配','po.pay':'付款','out.new':'安排委外','out.back':'委外回货','wo.issue':'按单领料、委外发料','wo.finish':'报完工 / 返工','qc':'成品质检','ship':'装箱发货','invoice':'开票','close':'结案','after.new':'登记售后','after.ok':'审批售后退款','after.pay':'支付售后退款','move.loc':'库位调拨','count.new':'盘点录入','count.ok':'审批盘点差异','hold':'预留现货','claim.ok':'审批报销','claim.pay':'支付报销','pay.run':'核算工资','pay.ok':'审批工资','pay.pay':'发放工资','lock':'月末锁账','fix':'下发整改任务','cfg':'修改系统参数'};
+const SEE={sale:['boss','ops','sales','fin'],buy:['boss','ops','buyer','fin'],cost:['boss','ops','sales','fin']};
+const user=(id)=>DB.users.find((u)=>u.id===id);
+const me=()=>user(ME), role=()=>me().role;
+const can=(p)=>PERM[p].includes(role());
+const sees=(k)=>SEE[k].includes(role());
+const money=(v,k='sale')=>sees(k)?cny(v):'<span class="muted" title="当前岗位不显示金额">＊＊＊</span>';
+const allowed=(v)=>ACCESS[role()]==='*'||ACCESS[role()].includes(v);
+
+/* ============ 基础工具 ============ */
+const mat=(id)=>DB.mats.find((m)=>m.id===id);
+const cust=(id)=>DB.customers.find((c)=>c.id===id);
+const order=(id)=>DB.orders.find((o)=>o.id===id);
+const store=(id)=>DB.stores.find((s)=>s.id===id);
+const entity=(id)=>DB.entities.find((e)=>e.id===id);
+function no(p){DB.seq[p]=(DB.seq[p]||0)+1;const d=new Date();return p+String(d.getFullYear()).slice(2)+String(d.getMonth()+1).padStart(2,'0')+'-'+String(DB.seq[p]).padStart(3,'0');}
+function log(act,text,ok=true){DB.audit.unshift({t:today(),who:ME,act,text,ok});}
+/* 凭证：lines=[[科目,借,贷]…]，借贷不平直接报错，不允许落账 */
+function post(desc,lines,ref){lines=lines.map(([a,d,c])=>[a,r2(d||0),r2(c||0)]).filter((l)=>l[1]||l[2]);
+  if(!lines.length)return;const gap=r2(sum(lines,(l)=>l[1])-sum(lines,(l)=>l[2]));if(Math.abs(gap)>0.001)throw new Error('凭证借贷不平：'+desc+' '+gap);
+  DB.vouchers.unshift({no:no('记'),date:today(),desc,lines,amt:r2(sum(lines,(l)=>l[1])),ref});}
+const voucher=(desc,dr,cr,amt,ref)=>post(desc,[[dr,amt,0],[cr,0,amt]],ref);
+/* 库存同时记数量和金额，出入库只走这两个函数，账和实物才对得上 */
+const free=(m)=>r2(m.stock-m.reserved-(m.hold||0));
+function stockIn(m,qty,amt,type,ref,loc='收货区'){m.stock=r2(m.stock+qty);m.value=r2(m.value+amt);if(m.stock>0)m.price=m.value/m.stock;m.locs[loc]=r2((m.locs[loc]||0)+qty);move(type,m.id,qty,ref);}
+function stockOut(m,qty,type,ref,fix){const amt=fix??(qty>=m.stock-0.005?m.value:r2(qty*m.value/m.stock));m.stock=r2(m.stock-qty);m.value=r2(m.value-amt);let left=qty;
+  Object.keys(m.locs).sort((a,b)=>m.locs[a]-m.locs[b]).forEach((k)=>{const t=Math.min(left,m.locs[k]);m.locs[k]=r2(m.locs[k]-t);left=r2(left-t);if(m.locs[k]<=0)delete m.locs[k];});move(type,m.id,-qty,ref);return amt;}
+function move(type,m,qty,ref){DB.moves.unshift({date:today(),type,mat:m,qty:r2(qty),ref,who:ME});}
+function toast(t){if(SEEDING)return;const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('on'),3600);}
+function deny(p,why){log(p,'越权或违规被拦截：'+why,false);toast(why);return false;}
+/* 订单指派：跟单、采购、质检、仓库只看、只办分给自己的订单；业务员只看自己名下 */
+const ordOf=(id)=>{const f=(l)=>l.find((x)=>x.id===id),o=f(DB.orders);if(o)return o;const x=f(DB.wos)||f(DB.pos)||f(DB.outs)||f(DB.afters);if(x)return x.orderId?order(x.orderId):null;const l=f(DB.lots);return l?ordOf(l.poId):null;};
+const whoOf=(o,r)=>r==='sales'?o.owner:(o.asg||{})[r];
+const canSee=(o)=>{const r=role(),w=whoOf(o,r);return !w||w===ME||(['wh','qc'].includes(r)&&!!o.pack&&o.pack.status==='待复核');};
+const seeRef=(id)=>!id||canSee(order(id));
+function guard(p,id){if(!can(p))return deny(p,`「${ROLE[role()]}」无权执行「${PERM_NAME[p]}」，已记入审计日志`);
+  const o=id&&ordOf(String(id).split('|')[0]),w=o&&whoOf(o,role());return !w||w===ME||deny(p,`${o.no} 由 ${user(w).name} 负责，不能代为操作`);}
+const r4=(x)=>Math.round(x*1e4)/1e4;
+const taxIn=(sup)=>supplier(sup).rate||0,netIn=(v,rate)=>r2(v/(1+rate/100));
+
+/* ============ 核价引擎：直接调用现有核价系统的模板、排料、分床、装箱、报价模块 ============ */
+const TYPES={rect:['长方形罩',['L','W','H']],square:['正方形罩',['L','H']],round:['圆形罩',['D','H']],chair:['斜背椅罩',['L','W','H']]};
+const DIM={L:'长 L',W:'宽 W',H:'高 H',D:'直径 D'};
+const PROC=[['下料裁剪（按片）',0.3,'panel'],['车缝（按片）',1.36,'panel'],['打枣加固',0.9],['剪线质检',0.8],['折叠包装贴标',0.6]];
+const taxOf=(q)=>{const st=store(q.storeId);return st&&entity(st.entity).tax==='一般纳税人'?13:1;};
+function engine(q){
+  if(q.snap)return {...q.snap,tax:taxOf(q),price:q.price||r2(q.snap.c.untaxed*(1+taxOf(q)/100))};
+  try{
+    const m=mat(q.fabric),t=q.type;
+    const gen=Templates.generate(t,{L:+q.L,W:+q.W,H:+q.H,D:+q.D,hem:4,mode:'3d',F:0});
+    const seam=t==='round'?0.5:1;
+    const fab={id:'main',name:m.name,width:m.width,selvedge:2,shrinkL:0,shrinkW:0,endLoss:0,price:m.price,gsm:m.gsm};
+    const pieces=gen.pieces.map((g,i)=>({id:'p'+i,name:g.name,l:r2(g.l),w:r2(g.w),qty:g.qty,seam,fabric:'main',rotate:true,shape:g.shape,hemmed:!!g.hemmed,netArea:g.netArea}));
+    const qty=Math.max(1,Math.round(+q.qty||0));
+    if(!pieces.length)return {error:'请填写完整的成品尺寸'};
+    const plan=CutPlan.plan({fabrics:[fab],pieces},{qty,spare:2,bedM:12,maxPly:40,plyLoss:4,rollM:100});
+    const pf=plan.fabrics[0];
+    if(!pf||pf.failed)return {error:(pf&&pf.warnings[0])||'排料失败，请检查尺寸'};
+    const one=Packer.packFabric(fab,pieces,1);
+    const perM=pf.plyCm/pf.k/100;                       // 单耗按裁床实际排法，不含备品
+    const bind=Math.ceil((gen.hints.binding||0)*1.05)/100;
+    const panels=one.panelsPerSet;
+    const procs=PROC.map(([n,rate,mode])=>[n,r2(rate*(mode==='panel'?panels:1))]);
+    const fabricCost=perM*m.price, accCost=bind*mat('A_BIND').price+2*mat('A_BUCKLE').price, procCost=sum(procs,(p)=>p[1]);
+    const productG=one.netArea/1e4*m.gsm+bind*4+16;
+    const pkg=Packing.analyze({unit:{L:38,W:28,H:10,g:150,price:mat('P_BAG').price},carton:{L:59,W:39,H:41,wall:.5,kg:.9,price:mat('P_CTN').price,maxKg:25,mode:'auto'}},productG,qty);
+    const c=Pricing.price(fabricCost,accCost,procCost,pkg.perUnitCost,{wasteRate:3,wasteScope:'material',profitMode:'markup',profitValue:+q.profit||0,freight:0,taxMode:'multiply',freightInVat:true,plainRate:1,vatRate:13,usdRate:7.1});
+    const bom=[
+      {mat:q.fabric,per:perM,total:Math.ceil(pf.totalM*10)/10},
+      {mat:'A_BIND',per:bind,total:Math.ceil(bind*plan.sets)},
+      {mat:'A_BUCKLE',per:2,total:2*plan.sets},
+      {mat:'P_BAG',per:1,total:qty},
+      {mat:'P_CTN',per:pkg.cartons/qty,total:pkg.cartons},
+    ];
+    const tax=taxOf(q);
+    return {qty,pieces,plan,pf,one,perM,bind,panels,procs,procCost,pkg,c,tax,price:r2(c.untaxed*(1+tax/100)),bom,productG};
+  }catch(e){return {error:'尺寸无法计算：'+e.message};}
+}
+const specOf=(q)=>q.snap?q.snap.name:TYPES[q.type][0]+' '+TYPES[q.type][1].map((k)=>q[k]).join('×')+'cm';
+function markerSvg(E){
+  const p=E.one,W=p.usable,Lm=Math.max(p.markerLen||p.length||1,1);
+  const col=['#ccfbf1','#ede9fe','#ffedd5','#e0f2fe','#fce7f3','#ecfccb'];
+  return `<svg class="marker" viewBox="0 0 ${Lm} ${W}" preserveAspectRatio="xMidYMid meet">${p.placements.map((r)=>{
+    const i=E.pieces.findIndex((x)=>x.id===r.id);
+    return `<rect x="${r.x}" y="${r.y}" width="${r.a}" height="${r.b}" fill="${col[i%6]}" stroke="#0f766e" stroke-width="${Lm/700}"/><text x="${r.x+r.a/2}" y="${r.y+r.b/2}" font-size="${Math.min(W/9,r.b/2.2,r.a/4)}" text-anchor="middle" dominant-baseline="middle" fill="#134e4a">${esc((E.pieces[i]||{}).name||'')}</text>`;}).join('')}</svg>`;
+}
+
+/* ============ 业务动作（每一步都校验岗位、写审计日志、自动生成凭证） ============ */
+const STAGES=[['contract','合同审批'],['sample','打样确认'],['deposit','待定金'],['prep','备料中'],['make','生产中'],['qc','待质检'],['rework','返工中'],['ship','待发货'],['collect','待收尾款'],['bill','待开票结案'],['done','已结案'],['void','已作废']];
+const STEP=['报价','合同','打样定金','备料采购','生产','质检','发货','收款开票','结案'];
+const stepIdx=(s)=>({contract:1,void:0,sample:2,deposit:2,prep:3,make:4,qc:5,rework:5,ship:6,collect:7,bill:7,done:9})[s];
+const stageName=(s)=>STAGES.find((x)=>x[0]===s)[1];
+const stageCls=(s)=>s==='done'?'ok':['contract','deposit','collect'].includes(s)?'warn':s==='rework'||s==='void'?'bad':'pri';
+const custOpen=(cid,except)=>sum(DB.orders.filter((o)=>o.custId===cid&&o.id!==except&&['collect','bill'].includes(o.stage)),(o)=>o.amount-o.received);
+
+function saveQuote(f){
+  if(!guard('quote'))return;
+  const E=engine(f);if(E.error)return toast(E.error);
+  const c=cust(f.custId);if(!c)return toast('请先选择客户');
+  const q={id:'q'+Date.now()+Math.random(),no:no('QT'),date:today(),owner:c.owner,custId:f.custId,storeId:f.storeId,type:f.type,L:+f.L,W:+f.W,H:+f.H,D:+f.D,fabric:f.fabric,qty:E.qty,profit:+f.profit,
+    snap:f.snap,price:E.price,tax:E.tax,unitCost:r2(E.c.cost),perM:E.perM?r2(E.perM):0,status:'已报价',ver:1};
+  DB.quotes.unshift(q);log('报价','新建报价 '+q.no+'：'+specOf(q)+' × '+q.qty+'，单价 '+cny(q.price));
+  toast('已保存报价 '+q.no);return q;
+}
+function convert(qid,due,dep,opt={}){
+  if(!guard('quote'))return;
+  const q=DB.quotes.find((x)=>x.id===qid),E=engine(q);
+  if(q.status!=='已报价')return toast('该报价已转订单');
+  const st=store(q.storeId),spot=!!(q.snap&&q.snap.spot);
+  if(spot){const m=mat(q.snap.bom[0].mat);if(sellable(m,q.owner)<q.qty)return toast('现货可售只有 '+fmt(sellable(m,q.owner),0)+' 件，不能成交');}
+  const o={id:'o'+Date.now()+Math.random(),no:no('SO'),date:today(),quoteId:q.id,quoteNo:q.no,contractNo:no('HT'),custId:q.custId,storeId:q.storeId,entityId:st.entity,owner:q.owner,
+    name:specOf(q),q:{type:q.type,L:q.L,W:q.W,H:q.H,D:q.D,fabric:q.fabric,qty:q.qty,profit:q.profit,storeId:q.storeId,snap:q.snap,price:q.price},qty:q.qty,price:q.price,tax:q.tax,amount:r2(q.price*q.qty),due,depositPct:dep,cur:opt.cur||'CNY',fx:+opt.fx||1,spot,
+    stage:'contract',contract:{ver:1,status:'待审批',by:ME,date:today(),hist:[]},asg:autoAsg(),sample:opt.sample&&!spot?{round:1,status:'待寄样'}:null,received:0,invoiced:false,bom:E.bom.map((b)=>({...b,reserved:0})),est:{unit:r2(E.c.cost),total:r2(E.c.cost*q.qty),proc:E.procCost},
+    actual:{material:0,labor:0,freight:0,after:0},cartons:E.pkg.cartons,perCtn:E.pkg.perCtn};
+  q.status='已转订单';q.orderNo=o.no;DB.orders.unshift(o);
+  if(spot){const h=DB.holds.find((x)=>x.mat===o.bom[0].mat&&x.owner===o.owner);if(h){h.qty=r2(h.qty-o.qty);if(h.qty<=0)DB.holds=DB.holds.filter((x)=>x!==h);}mrp(o);}
+  log('订单','报价 '+q.no+' 转订单 '+o.no+'，合同 '+o.contractNo+'，金额 '+cny(o.amount));
+  toast('已生成订单 '+o.no+' 和合同 '+o.contractNo+'，等待合同审批');return o;
+}
+function cashIn(oid,amt,kind,payer,bankId){
+  if(!guard('cash.in'))return;
+  const o=order(oid),c=cust(o.custId);amt=r2(Math.min(+amt||0,o.amount-o.received));if(!(amt>0))return toast('请输入到账金额');
+  if(['contract','sample','void'].includes(o.stage))return deny('cash.in',o.no+' 当前状态不能收款');
+  o.received=r2(o.received+amt);payer=(payer||c.name).trim();const odd=payer!==c.name&&!(c.payers||[]).includes(payer);
+  const rc={no:no('RC'),date:today(),orderId:oid,amt,kind,by:ME,payer,odd};DB.receipts.unshift(rc);
+  const line=bankId?DB.bank.find((x)=>x.id===bankId):null;if(line)line.match=rc.no;
+  voucher(kind+'到账 '+o.no,'银行存款',['collect','bill'].includes(o.stage)?'应收账款':'预收账款',amt,o.no);
+  log('收款',o.no+' '+kind+'到账 '+cny(amt)+(odd?'，付款户名「'+payer+'」与客户不一致，已列入诊断待核实':''),!odd);
+  if(o.stage==='deposit'&&o.received>=o.amount*o.depositPct/100-0.005){if(o.spot)o.stage=o.bom.every((b)=>b.reserved>=b.total)?'ship':'prep';else{o.stage='prep';mrp(o);}}
+  else if(o.stage==='collect'&&o.received>=o.amount-0.005)o.stage='bill';
+  toast(o.no+' 已确认到账 '+cny(amt));
+}
+function creditPass(oid){
+  if(!guard('credit.pass'))return;
+  const o=order(oid),c=cust(o.custId);
+  if(o.stage!=='deposit')return;
+  if(c.credit<o.amount+custOpen(c.id))return deny('credit.pass','该客户信用额度 '+cny(c.credit)+' 不足以覆盖本单，不能免定金');
+  o.stage=o.spot?'ship':'prep';o.creditPass=true;log('信用放行',o.no+' 免定金排产（客户 '+c.name+' 信用额度 '+cny(c.credit)+'）');if(!o.spot)mrp(o);toast('已信用放行，系统已自动算料');
+}
+/* 算料：占用可用库存，缺料按供应商合并成采购草稿 */
+function mrp(o){
+  const short={};
+  o.bom.forEach((b)=>{const m=mat(b.mat),take=Math.min(r2(b.total-b.reserved),Math.max(0,free(m)));
+    if(take>0){m.reserved=r2(m.reserved+take);b.reserved=r2(b.reserved+take);}
+    // 在途 = 本订单采购未到的数量 + 已到货还没验完的数量
+    const mine=DB.pos.filter((p)=>p.orderId===o.id),way=sum(mine,(p)=>sum(p.lines.filter((l)=>l.mat===b.mat),(l)=>l.qty-(l.recv||0)))+sum(DB.lots.filter((x)=>x.mat===b.mat&&x.status==='待验'&&mine.some((p)=>p.id===x.poId)),(x)=>x.qty);
+    const lack=r2(b.total-b.reserved-way);
+    if(lack>0){const pack=m.pack||1,qty=Math.ceil(lack/pack)*pack;(short[m.supplier]=short[m.supplier]||[]).push({mat:m.id,qty,price:r4(m.price*(1+taxIn(m.supplier)/100)),recv:0,lack});}
+  });
+  if(!o.spot)Object.entries(short).forEach(([sup,lines])=>{const p={id:'p'+Date.now()+Math.random(),no:no('PO'),date:today(),orderId:o.id,supplier:sup,rate:taxIn(sup),lines,amount:r2(sum(lines,(l)=>l.qty*l.price)),recvAmt:0,retAmt:0,eta:D(NOW+(supplier(sup).lead||5)),status:'草稿',by:'系统'};
+    DB.pos.unshift(p);log('算料','订单 '+o.no+' 缺料，自动生成采购草稿 '+p.no+'（'+lines.map((l)=>mat(l.mat).name+' '+l.qty+mat(l.mat).unit).join('、')+'）');});
+  if(o.spot&&o.stage==='prep'&&o.bom.every((b)=>b.reserved>=b.total-0.005))o.stage='ship';
+  if(!o.spot&&o.stage==='prep'&&o.bom.every((b)=>b.reserved>=b.total-0.005)&&!DB.wos.some((w)=>w.orderId===o.id)){
+    DB.wos.unshift({id:'w'+Date.now()+Math.random(),no:no('WO'),date:today(),orderId:o.id,status:'待领料',steps:(engine(o.q).procs||[]).map(([name,rate])=>({name,rate:r4(rate),done:0,logs:[]}))});o.stage='make';
+    log('算料','订单 '+o.no+' 物料齐套，已占用库存并下达生产工单');}
+}
+const waiting=()=>DB.orders.filter((o)=>o.stage==='prep').sort((a,b)=>a.due.localeCompare(b.due));
+function poSubmit(pid){if(!guard('po.submit',pid))return;const p=DB.pos.find((x)=>x.id===pid);if(p.status!=='草稿')return;if(!DB.suppliers.some((s)=>s.name===p.supplier))return toast(p.no+' 还没有指定供应商，请先点「修改」选择供应商');p.status='待审批';p.by=ME;log('采购',p.no+' 提交审批，金额 '+cny(p.amount));toast(p.no+' 已提交审批');}
+function poApprove(pid){
+  if(!guard('po.approve'))return;const p=DB.pos.find((x)=>x.id===pid);if(p.status!=='待审批')return;
+  if(role()==='fin'&&p.amount>5000)return deny('po.approve','超过 ¥5,000 的采购单须老板审批');
+  if(p.by===ME)return deny('po.approve','不能审批自己提交的采购单');
+  p.status='待到货';p.approver=ME;p.eta=D(NOW+(p.lead||supplier(p.supplier).lead||5));log('采购',p.no+' 审批通过');toast(p.no+' 已审批，等待到货');
+}
+function poReceive(pid,got){
+  if(!guard('po.receive',pid))return;const p=DB.pos.find((x)=>x.id===pid);let amt=0,net=0,test=0;if(!['待到货','部分到货'].includes(p.status))return;
+  p.lines.forEach((l,i)=>{const left=r2(l.qty-(l.recv||0)),q=r2(Math.max(0,Math.min(left,got?+got[i]||0:left)));if(!q)return;const m=mat(l.mat),v=r2(q*l.price),nv=netIn(v,p.rate);
+    stockIn(m,q,nv,'采购入库',p.no);amt=r2(amt+v);net=r2(net+nv);l.recv=r2((l.recv||0)+q);
+    if(m.kind==='面料'){m.hold=r2((m.hold||0)+q);test++;DB.lots.unshift({id:'l'+Date.now()+Math.random(),no:no('LOT'),date:today(),mat:m.id,poId:p.id,qty:q,price:l.price,rate:p.rate,status:'待验'});}});
+  if(!amt)return toast('请填写本次到货数量');
+  p.recvAmt=r2(p.recvAmt+amt);p.taxAmt=r2((p.taxAmt||0)+amt-net);p.recvDate=today();p.status=p.lines.every((l)=>l.recv>=l.qty-0.005)?'已入库':'部分到货';
+  post('采购入库 '+p.no,[['原材料',net,0],['待认证进项税',amt-net,0],['应付账款',0,amt]],p.no);log('收货',p.no+' 到货入库 '+cny(amt)+(p.status==='部分到货'?'（部分到货）':''));
+  waiting().forEach(mrp);
+  toast(p.no+' '+p.status+(test?'，面料待质检验布后才能领用':''));
+}
+const poDue=(p)=>r2(p.recvAmt-(p.retAmt||0));
+function poMatch(pid,inv){
+  if(!guard('po.match'))return;const p=DB.pos.find((x)=>x.id===pid);inv=r2(+inv);if(p.status!=='已入库')return deny('po.match',p.no+' 还没到齐，不能对账');
+  if(DB.lots.some((l)=>l.poId===pid&&['待验','不合格'].includes(l.status)))return deny('po.match',p.no+' 还有面料未验布或未退货，不能对账');
+  if(Math.abs(inv-poDue(p))>0.01){p.diff=r2(inv-poDue(p));log('三单匹配',p.no+' 发票金额 '+cny(inv)+' 与实际入库金额 '+cny(poDue(p))+' 不一致，已拦截付款',false);return toast('发票金额与入库金额不一致（相差 '+cny(Math.abs(p.diff))+'），不能付款，请采购核对');}
+  delete p.diff;p.status='已对账';p.invoice=inv;log('三单匹配',p.no+' 采购单、入库单、发票一致');toast(p.no+' 三单一致，可以付款');return true;
+}
+const paid=(text,amt)=>DB.payments.unshift({no:no('PV'),date:today(),text,amt:r2(amt),by:ME});
+function poPay(pid){if(!guard('po.pay'))return;const p=DB.pos.find((x)=>x.id===pid);if(p.status!=='已对账')return;p.status='已付款';paid(p.no+' 货款 '+p.supplier,poDue(p));voucher('支付货款 '+p.no,'应付账款','银行存款',poDue(p),p.no);log('付款',p.no+' 付款 '+cny(poDue(p)));toast(p.no+' 已付款');}
+function woIssue(wid){
+  if(!guard('wo.issue',wid))return;const w=DB.wos.find((x)=>x.id===wid),o=order(w.orderId);let cost=0;if(w.status!=='待领料')return;
+  o.bom.forEach((b)=>{const m=mat(b.mat);m.reserved=r2(m.reserved-b.reserved);b.reserved=0;b.issued=b.total;cost+=stockOut(m,b.total,w.out?'委外发料':'生产领料',w.no);});
+  o.actual.material=r2(cost);w.status=w.out?'委外中':'生产中';w.start=today();voucher((w.out?'委外发料 ':'生产领料 ')+w.no,'生产成本','原材料',o.actual.material,o.no);log('领料',w.no+' 按订单用料清单'+(w.out?'发料给 '+w.out.factory:'领料')+'，金额 '+cny(cost));toast(w.no+' 已'+(w.out?'发料':'领料')+'，凭证已生成');
+}
+function woFinish(wid){
+  if(!guard('wo.finish'))return;const w=DB.wos.find((x)=>x.id===wid),o=order(w.orderId);
+  if(o.stage!=='rework'){if(w.status!=='生产中')return;const left=w.steps.find((s)=>s.done<o.qty);if(left)return deny('wo.finish',w.no+'「'+left.name+'」只报了 '+left.done+' / '+o.qty+' 件，不能报完工');}
+  if(o.stage==='rework'){const add=r2(o.defect*o.est.proc*0.5);o.actual.labor=r2(o.actual.labor+add);voucher('返工人工 '+w.no,'生产成本','应付职工薪酬',add,o.no);o.stage='qc';w.status='待质检';log('返工',w.no+' 返工 '+o.defect+' 件完成，追加人工 '+cny(add));return toast('返工完成，等待质检复检');}
+  o.actual.labor=r2(o.est.proc*o.qty);voucher('计提计件工资 '+w.no,'生产成本','应付职工薪酬',o.actual.labor,o.no);
+  w.status='待质检';o.stage='qc';log('完工',w.no+' 报完工 '+o.qty+' 件');toast(w.no+' 已报完工，等待质检');
+}
+function qcDo(oid,defect){
+  if(!guard('qc',oid))return;const o=order(oid),w=DB.wos.find((x)=>x.orderId===oid);defect=Math.max(0,Math.min(o.qty,Math.round(+defect||0)));
+  o.qcLog=(o.qcLog||[]).concat({date:today(),defect,by:ME});
+  if(defect>0){o.defect=defect;o.stage='rework';w.status='返工中';log('质检',o.no+' 不合格 '+defect+' 件，退回返工',false);return toast('不合格 '+defect+' 件，已退回返工，不能发货');}
+  o.defect=0;o.stage='ship';w.status='已完工';w.end=today();voucher('完工入库 '+o.no,'库存商品','生产成本',o.actual.material+o.actual.labor,o.no);
+  log('质检',o.no+' 全部合格 '+o.qty+' 件，转待发货');toast('质检合格，订单转待发货');
+}
+/* 发货：现货单从成品库出库，生产单从在产转来 */
+function shipGate(o){const c=cust(o.custId),owe=r2(o.amount-o.received);
+  if(owe<=0.005)return {ok:true,why:'货款已全部到账'};
+  if(c.credit>=owe+custOpen(c.id,o.id))return {ok:true,why:'尾款 '+cny(owe)+' 在信用额度 '+cny(c.credit)+' 内，可先发货'};
+  return {ok:false,why:c.credit?'尾款 '+cny(owe)+' 未到账，且超出客户信用额度 '+cny(c.credit)+'（其他订单已占用 '+cny(custOpen(c.id,o.id))+'）':'该客户须款到发货，尾款 '+cny(owe)+' 还未到账'};}
+function ship(oid,carrier,freight){
+  if(!guard('ship',oid))return;const o=order(oid),g=shipGate(o);if(o.stage!=='ship')return;
+  if(!g.ok)return deny('ship',o.no+' 不能发货：'+g.why);if(!o.pack||o.pack.status!=='已打包')return deny('ship',o.no+' 还没完成拣货、复核、打包，不能发货');if(o.contract.pending)return deny('ship',o.no+' 有合同变更未审批，不能发货');
+  freight=r2(+freight||0);o.actual.freight=freight;
+  if(o.spot){const b=o.bom[0],m=mat(b.mat);m.reserved=r2(m.reserved-b.reserved);b.reserved=0;b.issued=b.total;o.actual.material=stockOut(m,b.total,'现货出库',o.no);}
+  const last=o.qty-(o.cartons-1)*o.perCtn,net=r2(o.amount/(1+o.tax/100)),cogs=r2(o.actual.material+o.actual.labor);
+  DB.ships.unshift({no:no('DN'),date:today(),orderId:oid,carrier,track:(carrier==='顺丰速运'?'SF':'KD')+String(Date.now()).slice(-9)+Math.floor(Math.random()*90+10),cartons:o.cartons,perCtn:o.perCtn,last,freight,status:'已揽收'});
+  post('发货确认收入 '+o.no,[['预收账款',o.received,0],['应收账款',o.amount-o.received,0],['主营业务收入',0,net],['应交税费',0,o.amount-net]],o.no);
+  voucher('结转销售成本 '+o.no,'主营业务成本','库存商品',cogs,o.no);
+  if(freight){voucher('发货运费 '+o.no,'销售费用','银行存款',freight,o.no);paid(o.no+' 运费 '+carrier,freight);}
+  o.shipDate=today();o.stage=o.received>=o.amount-0.005?'bill':'collect';log('发货',o.no+' 发货 '+o.cartons+' 箱，'+carrier+'，运费 '+cny(freight));toast(o.no+' 已发货，收入、税额和成本凭证已生成');
+}
+function invoice(oid,kind){
+  if(!guard('invoice'))return;const o=order(oid);
+  DB.invoices.unshift({no:kind==='不开票'?'—':no('IV'),date:today(),orderId:oid,kind,amt:o.amount,entityId:o.entityId});o.invoiced=kind;
+  log('开票',o.no+(kind==='不开票'?' 客户不要票，计入未开票收入申报清单':' 开具'+kind+' '+cny(o.amount)));toast(kind==='不开票'?'已计入未开票收入申报清单':'已开具'+kind);
+}
+function closeOrder(oid){
+  if(!guard('close'))return;const o=order(oid);
+  if(o.received<o.amount-0.005)return deny('close',o.no+' 货款未收齐，不能结案');
+  if(!o.invoiced)return deny('close',o.no+' 还没有开票或登记不开票，不能结案');
+  o.stage='done';o.closeDate=today();log('结案',o.no+' 结案');toast(o.no+' 已结案，可在利润复盘查看');
+}
+const netOf=(o)=>r2(o.amount/(1+o.tax/100));
+const profitOf=(o)=>{const rev=netOf(o),cost=r2(o.actual.material+o.actual.labor+o.actual.freight+(o.actual.after||0));return {rev,cost,profit:r2(rev-cost),rate:rev?(rev-cost)/rev:0};};
+
+const myOrders=()=>DB.orders.filter(canSee);
+const myCusts=()=>DB.customers.filter((c)=>role()!=='sales'||c.owner===ME);
+
+</script>
+<!--MORE-->
+</body>
+</html>
