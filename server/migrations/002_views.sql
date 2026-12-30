@@ -1,0 +1,6 @@
+-- 给报表工具用的只读视图，字段都从同一份业务记录来
+CREATE VIEW v_orders AS SELECT id, data->>'no' AS no, data->>'date' AS date, data->>'stage' AS stage, data->>'custId' AS customer_id, data->>'storeId' AS store_id, data->>'entityId' AS entity_id, data->>'owner' AS owner,
+  data->>'name' AS name, (data->>'qty')::numeric AS qty, (data->>'price')::numeric AS price, (data->>'amount')::numeric AS amount, (data->>'tax')::numeric AS tax_rate, (data->>'received')::numeric AS received, (data->>'ar')::numeric AS receivable, (data->>'shipped')::numeric AS shipped, data->>'due' AS due FROM records WHERE kind = 'orders';
+CREATE VIEW v_voucher_lines AS SELECT r.id AS voucher_id, r.data->>'no' AS no, r.data->>'date' AS date, r.data->>'desc' AS description, r.data->>'ref' AS ref, l.n AS line, l.v->>0 AS account, (l.v->>1)::numeric AS debit, (l.v->>2)::numeric AS credit
+  FROM records r CROSS JOIN LATERAL json_array_elements(r.data->'lines') WITH ORDINALITY AS l(v, n) WHERE r.kind = 'vouchers';
+CREATE VIEW v_stock AS SELECT id, data->>'code' AS code, data->>'name' AS name, data->>'kind' AS kind, data->>'unit' AS unit, (data->>'stock')::numeric AS stock, (data->>'reserved')::numeric AS reserved, (data->>'value')::numeric AS value FROM records WHERE kind = 'mats';

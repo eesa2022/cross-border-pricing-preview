@@ -43,7 +43,19 @@ const COMMANDS = { designSave, designSaveMany, designCopy, designLock, quoteFrom
   custSave, custImport, follow, custStar, custLink, custCredit, custClaim, chatOk, payerOk, contractSave, contractSign, supSave, matSave, prodSave, prodFromDesign, skuClaim, skuAssign, skuList, skuOff, entSave, storesAdd, storeSave, userNew, userScope, staffSave, handStart, handOk, handAll, userOff, claimNew, claimOk, claimPay, payRun, payOk, payPay, fixNew, fixAdd, fixDone, fixCheck, cfgSave,
   voucherAdd, openingSave, voucherRev, bankImport, bankMatch, bankBook, lockMonth, unlockMonth, tplSave, tplDel, inboxAdd, inboxDone, docAdd, docTag, recycleDo, recycleBack };
 /* 执行一个动作。出错时把数据恢复到执行前，不留半截单据 */
+/* 数据范围总闸：所有动作执行前统一核对「这条记录是不是在我的范围内」，单个动作漏写也不会越权。
+ * 单据按 canSee（店铺范围、负责人）判断；客户、报价、方案、货号、合同文本按业务员归属判断 */
+const mineCust = (id) => { const c = id && cust(id); return !c || role() !== 'sales' || c.owner === ME; }, okStore = (id) => !id || storeOk(id);
+const SCOPE = {
+  custSave: ([id]) => mineCust(id), follow: ([id]) => mineCust(id), custStar: ([id]) => mineCust(id), custLink: ([id]) => mineCust(id),
+  quotePrice: ([id]) => mineQuote(id), convert: ([id]) => mineQuote(id), orderAttach: (a) => mineQuote(a[1]), prodQuote: ([, v = {}]) => mineCust(v.c) && okStore(v.s), goodsQuote: ([, v = {}]) => mineCust(v.c) && okStore(v.s), quoteQuick: ([v = {}]) => mineCust(v.custId) && okStore(v.storeId), quoteFrom: ([, v = {}]) => mineCust(v.custId) && okStore(v.storeId), quickOrder: ([v = {}]) => mineCust(v.custId) && okStore(v.storeId),
+  designCopy: ([id]) => mineDesign(id), designLock: ([id]) => mineDesign(id), prodFromDesign: ([id]) => mineDesign(id), prodSave: ([id]) => { const p = id && byId('prods', id); return !p || role() !== 'sales' || !p.owner || p.owner === ME; }, skuList: ([, s]) => (s || []).every(okStore),
+  contractSave: ([v = {}]) => mineCust(v.custId) && (!v.orderId || !!order(v.orderId) && canSee(order(v.orderId))), contractSign: ([id]) => { const c = byId('contracts', id); return !!c && mineCust(c.custId) && (!c.orderId || canSee(order(c.orderId))); }, docAdd: ([v = {}]) => mineCust(v.custId), custCredit: ([id]) => !!cust(id),
+};
+const mineQuote = (id) => { const q = id && byId('quotes', id); return !!q && (role() !== 'sales' || q.owner === ME) && okStore(q.storeId); }, mineDesign = (id) => { const d = design(id); return !!d && seeDesign(d); };
+function inScope(name, args) { const f = SCOPE[name]; if (f && !f(args)) return false; const o = typeof args[0] === 'string' && args[0] ? ordOf(args[0]) : null; return !o || canSee(o); }
 function exec(name, args, who) {
   const f = Object.prototype.hasOwnProperty.call(COMMANDS, name) && COMMANDS[name]; if (!f) throw new Error('没有这个动作：' + name); if (who) ME = who; if (!me() || me().off) throw new Error('账号已停用'); if (role() === 'ext') { say('外部会计只能查看'); return; }
-  const before = JSON.stringify(DB); try { const r = f(...(args || [])); syncFixes(); return r; } catch (e) { DB = JSON.parse(before); throw e; }
+  args = args || []; if (!inScope(name, args)) { deny(name, `${name}：不在「${me().name}」的数据范围内`); return; }
+  const before = JSON.stringify(DB); try { const r = f(...args); syncFixes(); return r; } catch (e) { DB = JSON.parse(before); throw e; }
 }
