@@ -1,0 +1,38 @@
+# 用法：cp .env.example .env，改好后 docker compose up -d --build
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: erp
+      POSTGRES_DB: erp
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?请在 .env 里设置 DB_PASSWORD}
+      TZ: Asia/Shanghai
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U erp -d erp"], interval: 10s, timeout: 5s, retries: 10 }
+  erp:
+    build: .
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: postgres://erp:${DB_PASSWORD}@db:5432/erp
+      TRUST_PROXY: "1"
+      COOKIE_SECURE: ${COOKIE_SECURE:-1}
+      BACKUP_HOUR: ${BACKUP_HOUR:-2}
+      BACKUP_KEEP: ${BACKUP_KEEP:-30}
+      AI_PROVIDER: ${AI_PROVIDER:-aihubmix}
+      AI_MODEL: ${AI_MODEL:-gemini-2.5-flash}
+      AI_BASE: ${AI_BASE:-}
+      AI_KEY: ${AI_KEY:-}
+      WECOM_WEBHOOK: ${WECOM_WEBHOOK:-}
+    volumes: ["files:/data", "backups:/backups"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [erp]
+    environment: { SITE: "${SITE:?请在 .env 里设置 SITE}" }
+    ports: ["80:80", "443:443"]
+    volumes: ["./deploy/Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+volumes: { db: {}, files: {}, backups: {}, caddy: {} }

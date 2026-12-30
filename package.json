@@ -1,0 +1,17 @@
+{
+  "name": "buyi-erp",
+  "private": true,
+  "version": "1.0.0",
+  "description": "工贸一体 ERP：核价引擎、演示页和正式后端",
+  "type": "commonjs",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "node erp/build.mjs",
+    "test": "node tests/run.mjs",
+    "start": "node server/index.mjs",
+    "migrate": "node server/migrate.mjs",
+    "backup": "node server/backup.mjs"
+  },
+  "dependencies": { "pg": "^8.13.0" },
+  "devDependencies": { "@electric-sql/pglite": "^0.3.0", "playwright-core": "^1.50.0" }
+}

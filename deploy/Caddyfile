@@ -1,0 +1,10 @@
+# SITE 填域名时自动申请 https 证书；备案期间内网试用可填 http://服务器内网IP
+{$SITE} {
+	encode gzip
+	request_body {
+		max_size 32MB
+	}
+	reverse_proxy erp:8080 {
+		header_up X-Forwarded-For {remote_host}
+	}
+}

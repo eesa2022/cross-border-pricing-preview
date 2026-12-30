@@ -3,6 +3,8 @@
 面向布艺、箱包、家居罩类工厂和跨境卖家的单页工具：参数化裁片 → 多面料排料 → 辅料与工序 → 包装装箱 → 含税报价 → 跨境单件利润；还能从图片 / PDF 批量识别尺寸并核价。
 纯静态页面，无需安装和构建，数据只保存在本机浏览器。在线地址：<https://eesa2022.github.io/cross-border-pricing-preview/>
 
+工贸一体 ERP（演示版和正式服务器）见 [erp/README.md](erp/README.md)。
+
 需求文档见 [prd.md](prd.md)。Gemini 做的第一版保留在 [gemini-v1/](gemini-v1/)，便于对比；旧版存过的方案仍可在那里打开。
 
 ## 与需求文档“待评审技术要点”的结论
