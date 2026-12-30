@@ -166,6 +166,9 @@ materials 提取有依据的面料、涂层、可见辅料及工艺线索，区�
     return `接口返回 ${status}${m ? '：' + m : ''}`;
   }
 
+  /* 统一 ERP 的服务器模式设置 Vision.transport，由后端带密钥转发，浏览器不接触密钥 */
+  const send = (cfg, url, options) => (g.Vision.transport ? g.Vision.transport(cfg, url, options) : fetch(url, options));
+
   async function callApi(cfg, content, withFallback) {
     const base = String(cfg.base || 'https://api.anthropic.com').replace(/\/+$/, '');
     const headers = {
@@ -187,7 +190,7 @@ materials 提取有依据的面料、涂层、可见辅料及工艺线索，区�
     }
     let r;
     try {
-      r = await fetch(base + '/v1/messages', { method: 'POST', headers, body: JSON.stringify(body) });
+      r = await send(cfg, base + '/v1/messages', { method: 'POST', headers, body: JSON.stringify(body) });
     } catch (e) {
       throw new Error('连不上接口：网络不通或被浏览器跨域拦截。国内网络可在“接口地址”填可用的代理地址。');
     }
@@ -206,7 +209,7 @@ materials 提取有依据的面料、涂层、可见辅料及工艺线索，区�
     if (typeof payload === 'string') headers['Content-Type'] = 'application/json';
     let response;
     try {
-      response = await fetch(base + path, { method: 'POST', headers, body: payload });
+      response = await send(cfg, base + path, { method: 'POST', headers, body: payload });
     } catch (e) {
       throw new Error('连不上识图接口：请检查网络或接口的浏览器跨域设置。');
     }

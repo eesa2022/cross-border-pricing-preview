@@ -1,7 +1,10 @@
-/* 主程序：状态、渲染、事件、存储、导出 */
-(function () {
-  'use strict';
-  const { num, pos, r2, fmt, cny, usd, pct, cm, uid, esc, $, $$, debounce, clone, getPath, setPath, store } = window.U;
+/* 主程序：状态、渲染、事件、存储、导出。
+ * 独立核价页直接启动。统一 ERP 把同一份界面挂进自己的页面，通过 host 接管：
+ *   root 事件范围；store 存储；save/saveMany/openLibrary 方案库；ai() 服务器识图；active() 是否正在显示；autoFx 是否联网取汇率。 */
+'use strict';
+window.startPricing = function (host = {}) {
+  const { num, pos, r2, fmt, cny, usd, pct, cm, uid, esc, $, $$, debounce, clone, getPath, setPath } = window.U;
+  const store = host.store || window.U.store, root = host.root || document;
   const T = window.Templates, PK = window.Packer, PR = window.Pricing, MK = window.Market;
   const PG = window.Packing, SC = window.Schematic, VI = window.Vision, CP = window.CutPlan;
 
@@ -468,7 +471,7 @@
     if (!list.length) return '';
     return `<details class="tips" data-tips="${key}" ${tipsOpen.has(key) ? 'open' : ''}><summary><b>${list.length}</b> ${label}</summary>${list.join('')}</details>`;
   }
-  document.addEventListener('toggle', (e) => {
+  root.addEventListener('toggle', (e) => {
     const k = e.target.dataset && e.target.dataset.tips;
     if (k) { if (e.target.open) tipsOpen.add(k); else tipsOpen.delete(k); }
   }, true);
@@ -1129,7 +1132,7 @@
     return el.value;
   }
 
-  document.addEventListener('input', (e) => {
+  root.addEventListener('input', (e) => {
     const el = e.target;
     if (!el.dataset || !el.dataset.k) return;
     const k = el.dataset.k;
@@ -1191,7 +1194,7 @@
     recompute();
   });
 
-  document.addEventListener('change', (e) => {
+  root.addEventListener('change', (e) => {
     const el = e.target;
     if (el.id === 'fabricLib' && el.value !== '') {
       const f = fabricFrom(fabricLibrary[+el.value]);
@@ -1204,7 +1207,7 @@
     if (el.dataset && el.dataset.k && /^processes\.\d+\.mode$/.test(el.dataset.k)) renderProcs();
   });
 
-  document.addEventListener('click', (e) => {
+  root.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) {
       if (!e.target.closest('.menu')) $$('.menu-list').forEach((m) => (m.hidden = true));
@@ -1398,6 +1401,7 @@
     const L = lib();
     S.updated = Date.now();
     const snap = clone(S);
+    if (host.save) { savedSnapshot = JSON.stringify(S); host.save(snap); return; }
     const i = L.findIndex((x) => x.id === S.id);
     if (i >= 0) L[i] = snap; else L.unshift(snap);
     if (!store.set(KEY_LIB, L)) { toast('保存失败：浏览器存储已满'); return; }
@@ -1405,6 +1409,7 @@
     toast(`已保存「${S.name || '未命名方案'}」到方案库`);
   }
   function openLib() {
+    if (host.openLibrary) { host.openLibrary(); return; }
     const L = lib();
     $('#libList').innerHTML = L.length ? `<table class="grid lib"><thead><tr><th>方案</th><th>款式</th><th class="r">更新时间</th><th></th></tr></thead><tbody>` +
       L.map((s) => `<tr class="${s.id === S.id ? 'cur' : ''}"><td><b>${esc(s.name || '未命名')}</b></td><td>${esc((T.TYPES[s.product.type] || {}).name || '')}</td>
@@ -1736,13 +1741,15 @@
     saveBatch();
   }, 250);
 
+  /* 服务器模式的密钥只在后端，host.ai() 返回服务商和模型 */
+  const aiConfig = () => ({ ...AI, ...(host.ai ? host.ai() : {}) });
   async function runBatch(local = false) {
     if (bRunning) return;
-    if (!local && !AI.key) { $('#bApi').open = true; $('#aiKey').focus(); toast('请先在“AI 接口设置”里填写所选服务商的 API Key'); return; }
+    if (!local && !aiConfig().key) { $('#bApi').open = true; $('#aiKey').focus(); toast('请先在“AI 接口设置”里填写所选服务商的 API Key'); return; }
     const todo = bFiles.filter((f) => f.status === 'wait' || f.status === 'err');
     if (!todo.length) { toast('请先添加图片或 PDF'); return; }
-    if (!local && !AI.model) { $('#bApi').open = true; $('#hubModel').focus(); toast('请填写 AiHubMix 模型 ID'); return; }
-    const config = { ...AI };
+    if (!local && !aiConfig().model) { $('#bApi').open = true; $('#hubModel').focus(); toast('请填写 AiHubMix 模型 ID'); return; }
+    const config = aiConfig();
     bRunning = true;
     let next = 0, done = 0, found = 0, failed = 0;
     out('bStatus', `0 / ${todo.length}`);
@@ -1787,6 +1794,7 @@
   }
 
   function batchSaveAll() {
+    if (host.saveMany) { host.saveMany(B.map(rowCalc).filter(Boolean).map((x) => x.st)); return; }
     const L = lib();
     let n = 0;
     B.forEach((it) => { const rc = rowCalc(it); if (rc) { L.unshift(rc.st); n++; } });
@@ -1842,6 +1850,7 @@
     ['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, () => drop.classList.remove('over')));
     drop.addEventListener('drop', (e) => { e.preventDefault(); addFiles(e.dataTransfer.files); });
     document.addEventListener('paste', (e) => {
+      if (host.active && !host.active()) return;
       if (e.target.closest && e.target.closest('input, textarea')) return;
       const files = Array.from(e.clipboardData ? e.clipboardData.files : []).filter((f) => VI.isImage(f));
       if (!files.length) return;
@@ -1871,7 +1880,7 @@
 
   const workshop = window.Workshop?.({
     state:()=>S, library:lib, types:T.TYPES, defaults, variantOf, printHTML, toast,
-    identify:fileConfig=>VI.recognizeFile(fileConfig.file,{...AI,...fileConfig.options}),
+    identify:fileConfig=>VI.recognizeFile(fileConfig.file,{...aiConfig(),...fileConfig.options}),
     provider:()=>AI.model, settings(){setView('batch');$('#bApi').open=true;},
     adapt, front:T.front, normalize:st=>autoAcc(normalize(clone(st))),
     fabric:name=>fabricLibrary.find(f=>f.name===name||fabricLabel(f)===name),
@@ -1891,15 +1900,24 @@
   autoAcc(S);
   renderAll();
   initBatch();
-  fetchFx();
-})();
+  if (host.autoFx !== false) fetchFx();
+  mountPlanViewer(host.root || document.body);
+
+  return {
+    state: () => S, result: () => R, view: setView, recompute: () => recompute(true), printHTML,
+    load(st, view = 'price', step = 1) { S = autoAcc(normalize(clone(st))); S.ui.view = view; S.ui.step = step; savedSnapshot = JSON.stringify(S); renderAll(); },
+    dirty: () => JSON.stringify(Object.assign({}, S, { ui: 0, updated: 0 })) !== JSON.stringify(Object.assign({}, JSON.parse(savedSnapshot || '{}'), { ui: 0, updated: 0 })),
+    setFabrics(list) { fabricLibrary.splice(0, fabricLibrary.length, ...clone(list)); renderFabricChoices(); renderLibrary(); },
+    setAccessories(list) { customAcc.splice(0, customAcc.length, ...clone(list)); renderSavedAcc(); },
+  };
+};
 
 // Inspect flat patterns without altering the production layout or print data.
-(()=>{
+function mountPlanViewer(root){
   const dialog=document.createElement('dialog');
   dialog.className='planViewer';
   dialog.innerHTML='<nav></nav><section></section>';
-  document.body.append(dialog);
+  root.append(dialog);
   const stage=dialog.querySelector('section');
   let angle=0,zoom=1,svg,start,pan=false,x=0,y=0;
   function fit(){
@@ -1947,4 +1965,6 @@
     }
     attach();new MutationObserver(attach).observe(host,{childList:true});
   }
-})();
+}
+
+if (!window.PRICING_EMBEDDED) window.startPricing();
