@@ -8134,9 +8134,21 @@ const COMMANDS = { designSave, designSaveMany, designCopy, designLock, quoteFrom
   custSave, custImport, follow, custStar, custLink, custCredit, custClaim, chatOk, payerOk, contractSave, contractSign, supSave, matSave, prodSave, prodFromDesign, skuClaim, skuAssign, skuList, skuOff, entSave, storesAdd, storeSave, userNew, userScope, staffSave, handStart, handOk, handAll, userOff, claimNew, claimOk, claimPay, payRun, payOk, payPay, fixNew, fixAdd, fixDone, fixCheck, cfgSave,
   voucherAdd, openingSave, voucherRev, bankImport, bankMatch, bankBook, lockMonth, unlockMonth, tplSave, tplDel, inboxAdd, inboxDone, docAdd, docTag, recycleDo, recycleBack };
 /* 执行一个动作。出错时把数据恢复到执行前，不留半截单据 */
+/* 数据范围总闸：所有动作执行前统一核对「这条记录是不是在我的范围内」，单个动作漏写也不会越权。
+ * 单据按 canSee（店铺范围、负责人）判断；客户、报价、方案、货号、合同文本按业务员归属判断 */
+const mineCust = (id) => { const c = id && cust(id); return !c || role() !== 'sales' || c.owner === ME; }, okStore = (id) => !id || storeOk(id);
+const SCOPE = {
+  custSave: ([id]) => mineCust(id), follow: ([id]) => mineCust(id), custStar: ([id]) => mineCust(id), custLink: ([id]) => mineCust(id),
+  quotePrice: ([id]) => mineQuote(id), convert: ([id]) => mineQuote(id), orderAttach: (a) => mineQuote(a[1]), prodQuote: ([, v = {}]) => mineCust(v.c) && okStore(v.s), goodsQuote: ([, v = {}]) => mineCust(v.c) && okStore(v.s), quoteQuick: ([v = {}]) => mineCust(v.custId) && okStore(v.storeId), quoteFrom: ([, v = {}]) => mineCust(v.custId) && okStore(v.storeId), quickOrder: ([v = {}]) => mineCust(v.custId) && okStore(v.storeId),
+  designCopy: ([id]) => mineDesign(id), designLock: ([id]) => mineDesign(id), prodFromDesign: ([id]) => mineDesign(id), prodSave: ([id]) => { const p = id && byId('prods', id); return !p || role() !== 'sales' || !p.owner || p.owner === ME; }, skuList: ([, s]) => (s || []).every(okStore),
+  contractSave: ([v = {}]) => mineCust(v.custId) && (!v.orderId || !!order(v.orderId) && canSee(order(v.orderId))), contractSign: ([id]) => { const c = byId('contracts', id); return !!c && mineCust(c.custId) && (!c.orderId || canSee(order(c.orderId))); }, docAdd: ([v = {}]) => mineCust(v.custId), custCredit: ([id]) => !!cust(id),
+};
+const mineQuote = (id) => { const q = id && byId('quotes', id); return !!q && (role() !== 'sales' || q.owner === ME) && okStore(q.storeId); }, mineDesign = (id) => { const d = design(id); return !!d && seeDesign(d); };
+function inScope(name, args) { const f = SCOPE[name]; if (f && !f(args)) return false; const o = typeof args[0] === 'string' && args[0] ? ordOf(args[0]) : null; return !o || canSee(o); }
 function exec(name, args, who) {
   const f = Object.prototype.hasOwnProperty.call(COMMANDS, name) && COMMANDS[name]; if (!f) throw new Error('没有这个动作：' + name); if (who) ME = who; if (!me() || me().off) throw new Error('账号已停用'); if (role() === 'ext') { say('外部会计只能查看'); return; }
-  const before = JSON.stringify(DB); try { const r = f(...(args || [])); syncFixes(); return r; } catch (e) { DB = JSON.parse(before); throw e; }
+  args = args || []; if (!inScope(name, args)) { deny(name, `无权操作：这条记录不在「${me().name}」的数据范围内`); return; }
+  const before = JSON.stringify(DB); try { const r = f(...args); syncFixes(); return r; } catch (e) { DB = JSON.parse(before); throw e; }
 }
 
 </script>
@@ -8932,7 +8944,7 @@ const Remote = {
   async api(path, body) { let r; try { r = await fetch('api/' + path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json', 'x-erp': '1' }, body: JSON.stringify(body) }); } catch (e) { throw new Error('连不上服务器，请检查网络后重试'); } const j = await r.json().catch(() => ({})); if (r.status === 401) { this.login(); throw new Error(j.error || '请重新登录'); } if (!r.ok) throw new Error(j.error || '服务器返回 ' + r.status); return j; },
   /* 同一次点击重试时用同一个编号，服务器只执行一次 */
   async cmd(name, args) { const body = { name, args, key: crypto.randomUUID ? crypto.randomUUID() : newId('k') + newId('') }; let r; for (let i = 0; ; i++) { try { r = await this.api('cmd', body); break; } catch (e) { if (i >= 2 || !/连不上/.test(e.message)) throw e; await new Promise((ok) => setTimeout(ok, 600 * (i + 1))); } } if (r.say.length) toast(r.say.join('；')); await this.load(); return r.result; },
-  async load() { const s = await this.api('state'); DB = migrateView(s.db); ME = s.me; SERVER.ai = s.ai; if (OPEN && !order(OPEN)) OPEN = null; },
+  async load() { const s = await this.api('state' + (this.rev ? '?rev=' + this.rev : '')); if (s.same) return; this.rev = s.rev; DB = migrateView(s.db); ME = s.me; SERVER.ai = s.ai; if (OPEN && !order(OPEN)) OPEN = null; },
   async auth(act, v) { try { const r = await this.api('auth/' + act, v); toast(r.say || '已完成'); if (act === 'password') SERVER.must = false; return r; } catch (e) { toast(e.message); } },
   async logout() { try { await this.api('auth/logout', {}); } catch (e) { /* 已退出 */ } location.reload(); },
   async upload(file) { const r = await fetch('api/file', { method: 'POST', headers: { 'content-type': 'application/octet-stream', 'x-erp': '1', 'x-name': encodeURIComponent(file.name), 'x-type': file.type || '' }, body: file }), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || '上传失败'); return j.id; },
@@ -8940,7 +8952,7 @@ const Remote = {
   login(msg) { $q('#shell').hidden = true; $q('#layerHost').innerHTML = $q('#fabHost').innerHTML = ''; const h = $q('#loginHost'); h.hidden = false; h.innerHTML = `<div class="login"><form id="loginForm"><h1>工贸一体 ERP</h1><label class="small">账号<input id="l_u" autocomplete="username" required></label><label class="small">密码<input id="l_p" type="password" autocomplete="current-password" required></label><p class="badT small" id="l_e" role="alert">${esc(msg || '')}</p><button class="b pri">登录</button></form></div>`; $q('#loginForm').onsubmit = async (e) => { e.preventDefault(); try { const r = await this.api('auth/login', { acc: $q('#l_u').value, pwd: $q('#l_p').value }); if (r.must) return this.first(); await this.start(); } catch (x) { if ($q('#l_e')) $q('#l_e').textContent = x.message; } }; },
   /* 首次登录必须改密码 */
   first() { const h = $q('#loginHost'); h.hidden = false; $q('#shell').hidden = true; h.innerHTML = '<div class="login"><form id="firstForm"><h1>设置新密码</h1><label class="small">初始密码<input id="p_o" type="password" autocomplete="current-password" required></label><label class="small">新密码（至少 10 位）<input id="p_n" type="password" autocomplete="new-password" minlength="10" required></label><p class="badT small" id="l_e" role="alert"></p><button class="b pri">保存并进入</button></form></div>'; $q('#firstForm').onsubmit = async (e) => { e.preventDefault(); try { await this.api('auth/password', { old: $q('#p_o').value, pwd: $q('#p_n').value }); await this.start(); } catch (x) { $q('#l_e').textContent = x.message; } }; },
-  async start() { await this.load(); const p = await this.api('prefs'); ErpStore.remote = p.data; const wait = {}; ErpStore.push = (k, v) => { ErpStore.remote[k] = structuredClone(v); if (/^cbp2\.(ai|fx)/.test(k)) return false; clearTimeout(wait[k]); wait[k] = setTimeout(() => this.api('prefs', { key: k, value: v }).catch((e) => toast('核价草稿没有保存到服务器：' + e.message)), 800); return true; }; $q('#loginHost').hidden = true; $q('#loginHost').innerHTML = ''; $q('#shell').hidden = false; render(); clearInterval(this.t); this.t = setInterval(async () => { if (document.hidden || MODAL || BUSY || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || VIEW === 'pricing') return; try { await this.load(); render(); } catch (e) { /* 下次再试 */ } }, 60000); },
+  async start() { this.rev = ''; await this.load(); const p = await this.api('prefs'); ErpStore.remote = p.data; const wait = {}; ErpStore.push = (k, v) => { ErpStore.remote[k] = structuredClone(v); if (/^cbp2\.(ai|fx)/.test(k)) return false; clearTimeout(wait[k]); wait[k] = setTimeout(() => this.api('prefs', { key: k, value: v }).catch((e) => toast('核价草稿没有保存到服务器：' + e.message)), 800); return true; }; $q('#loginHost').hidden = true; $q('#loginHost').innerHTML = ''; $q('#shell').hidden = false; render(); clearInterval(this.t); this.t = setInterval(async () => { if (document.hidden || MODAL || BUSY || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || VIEW === 'pricing') return; try { await this.load(); render(); } catch (e) { /* 下次再试 */ } }, 60000); },
 };
 /* 服务器只发这个账号能看的数据，缺的集合补成空数组 */
 const migrateView = (d) => { const v = d.view, x = migrate(d); x.view = v; return x; };
@@ -8948,7 +8960,7 @@ const migrateView = (d) => { const v = d.view, x = migrate(d); x.view = v; retur
 if (localStorage.getItem('erp.dark')) document.documentElement.classList.add('dark');
 if (SERVER) {
   document.body.classList.add('inServer');
-  Vision.transport = (cfg, url, o) => { const u = new URL(url); return fetch('api/ai', { method: 'POST', headers: { 'content-type': 'application/json', 'x-erp': '1' }, body: JSON.stringify({ path: u.pathname, type: typeof o.body === 'string' ? 'json' : 'form', body: typeof o.body === 'string' ? o.body : null }) }); };
+Vision.transport = (cfg, url, o) => { const base = String(cfg.base || Vision.PROVIDERS[cfg.provider].base).replace(/\/+$/, ''), beta = (o.headers || {})['anthropic-beta']; return fetch('api/ai?path=' + encodeURIComponent(url.slice(base.length)), { method: 'POST', headers: { ...(typeof o.body === 'string' ? { 'content-type': 'application/json' } : {}), ...(beta ? { 'x-beta': beta } : {}), 'x-erp': '1' }, body: o.body }); };
   Remote.api('auth/me').then((r) => (r.must ? Remote.first() : Remote.start())).catch(() => { if ($q('#loginHost').hidden) Remote.login(); });
 } else {
   let d = null; try { d = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* 坏数据重新生成 */ }

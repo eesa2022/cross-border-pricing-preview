@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url)), want = process.argv.slice(2);
 const list = [...readdirSync(here).map((f) => join(here, f)), ...(() => { try { return readdirSync(join(here, 'erp')).map((f) => join(here, 'erp', f)); } catch { return []; } })()]
   .filter((f) => /\.(cjs|test\.mjs)$/.test(f) && (!want.length || want.some((w) => f.includes(w))));
+import { execFileSync } from 'node:child_process';
+if (!want.length) execFileSync(process.execPath, [join(here, '../erp/build.mjs'), '--check'], { stdio: 'inherit' }); // 页面必须是用最新源码生成的
 const bad = []; let next = 0;
 const worker = async () => {
   while (next < list.length) {

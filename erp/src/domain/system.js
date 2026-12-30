@@ -56,6 +56,6 @@ const mineQuote = (id) => { const q = id && byId('quotes', id); return !!q && (r
 function inScope(name, args) { const f = SCOPE[name]; if (f && !f(args)) return false; const o = typeof args[0] === 'string' && args[0] ? ordOf(args[0]) : null; return !o || canSee(o); }
 function exec(name, args, who) {
   const f = Object.prototype.hasOwnProperty.call(COMMANDS, name) && COMMANDS[name]; if (!f) throw new Error('没有这个动作：' + name); if (who) ME = who; if (!me() || me().off) throw new Error('账号已停用'); if (role() === 'ext') { say('外部会计只能查看'); return; }
-  args = args || []; if (!inScope(name, args)) { deny(name, `${name}：不在「${me().name}」的数据范围内`); return; }
+  args = args || []; if (!inScope(name, args)) { deny(name, `无权操作：这条记录不在「${me().name}」的数据范围内`); return; }
   const before = JSON.stringify(DB); try { const r = f(...args); syncFixes(); return r; } catch (e) { DB = JSON.parse(before); throw e; }
 }
