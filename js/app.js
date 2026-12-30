@@ -137,7 +137,7 @@ window.startPricing = function (host = {}) {
       $('#orderBox').textContent=$('#orderMini').textContent=R.block;
     }
     if (S.ui.view === 'cut') refreshCut();
-    document.title = (S.name ? S.name + ' · ' : '') + '布艺算料核价';
+    if (!host.root) document.title = (S.name ? S.name + ' · ' : '') + '布艺算料核价';
   }
 
   function productionSpec(){
@@ -1904,9 +1904,11 @@ window.startPricing = function (host = {}) {
   mountPlanViewer(host.root || document.body);
 
   return {
+    ai: aiConfig, openAi() { setView('batch'); $('#bApi').open = true; $('#aiKey').focus(); }, recognize(files) { setView('batch'); addFiles(files); },
     state: () => S, result: () => R, view: setView, recompute: () => recompute(true), printHTML,
     load(st, view = 'price', step = 1) { S = autoAcc(normalize(clone(st))); S.ui.view = view; S.ui.step = step; savedSnapshot = JSON.stringify(S); renderAll(); },
-    dirty: () => JSON.stringify(Object.assign({}, S, { ui: 0, updated: 0 })) !== JSON.stringify(Object.assign({}, JSON.parse(savedSnapshot || '{}'), { ui: 0, updated: 0 })),
+/* 只比会影响结果的内容：界面位置、更新时间和自动推算的提示不算改动 */
+    dirty: () => { const keep = (x) => JSON.stringify(Object.entries(x).filter(([k]) => !['ui', 'updated', 'hints'].includes(k)).sort((a, b) => (a[0] < b[0] ? -1 : 1))); return keep(S) !== keep(JSON.parse(savedSnapshot || '{}')); },
     setFabrics(list) { fabricLibrary.splice(0, fabricLibrary.length, ...clone(list)); renderFabricChoices(); renderLibrary(); },
     setAccessories(list) { customAcc.splice(0, customAcc.length, ...clone(list)); renderSavedAcc(); },
   };

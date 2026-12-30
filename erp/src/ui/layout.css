@@ -1,0 +1,34 @@
+/* 外壳布局。颜色变量放在 .erp 上，深色模式只换变量 */
+html{scroll-behavior:auto}
+body{margin:0;background:#f3f5f6}
+.erp{--ink:#15262d;--sub:#5b6f78;--bg:#f3f5f6;--card:#fff;--soft:#f7f9fa;--line:#e0e6e9;--line2:#cfd8dc;--pri:#0f766e;--pri2:#e3f4f1;--prit:#0b5a53;--warn:#b45309;--warn2:#fff4e0;--bad:#b42318;--bad2:#fdecea;--ok:#15803d;--ok2:#e7f6ec;--blue:#1d4ed8;--blue2:#e8eefc;font:14px/1.55 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink)}
+.dark .erp{--ink:#e3ebee;--sub:#9db0b8;--bg:#10191d;--card:#19262b;--soft:#202f35;--line:#2b3c43;--line2:#3a4e56;--pri:#199d92;--pri2:#173a39;--prit:#9fdcd4;--warn:#f0b35c;--warn2:#3a2d17;--bad:#ff9288;--bad2:#401f1d;--ok:#74d394;--ok2:#17351f;--blue:#9ab8ff;--blue2:#1d2a4a;color-scheme:dark}
+.dark body,.dark{background:#10191d}
+.dark .pricing{--bg:#10191d;--panel:#19262b;--ink:#e3ebee;--ink2:#bccbd1;--muted:#94a7af;--line:#2b3c43;--line2:#3a4e56;--soft:#202f35;--acc:#25a89c;--acc-2:#7fd8cf;--acc-soft:#173a39;--warn:#f0b35c;--warn-soft:#3a2d17;--neg:#ff9288;--pos:#74d394;color-scheme:dark}
+.dark .pricing{--b-fff:#19262b;--b-f8fafc:#202f35;--b-f1f2f4:#26363d;--b-f4f0fe:#2b2447;--b-f0fdf4:#17351f;--b-fff4f2:#401f1d;--b-fff7e8:#3a2d17;--b-fff6e6:#3a2d17;--b-fff8f6:#331d1b;--b-fffaeb:#3a2d17;--b-ccf0ea:#1d4a46;--b-dcfae6:#17351f;--b-fee4e2:#401f1d;--b-fef0c7:#3a2d17;--b-e6f6f3:#173a39;--b-bar:#152126;--b-e8ecf0:#26363d;--vio:#b9a2ff;--c-134e4a:#9fdcd4;--c-93370d:#f0b35c;--c-7a3e06:#f0b35c;--c-894209:#f0b35c;--c-b42318:#ff9288;--c-333:#bccbd1;--c-08766e:#7fd8cf;--c-08766b:#7fd8cf;--c-06665e:#7fd8cf;--c-075e54:#9fdcd4;--c-486079:#bccbd1;--c-485868:#bccbd1;--c-415564:#bccbd1;--c-15343a:#e3ebee}
+/* 图纸始终白底深字，尺寸线和裁片颜色才看得清 */
+.dark .pricing :is(#solid,#schemSvg,#packSvg svg,#cutOut svg,.schem){--panel:#fff;--ink:#16202a;--ink2:#475467;--muted:#5b6673;--line:#e4e7ec;--line2:#d0d5dd;--soft:#f8f9fb;--acc:#0f766e;--acc-soft:#e6f4f2;--b-fff:#fff;background:#fff;color:#16202a;color-scheme:light}
+.pricing .top [data-act=library],.pricing .top [data-act=save]{display:none}
+@media print{#printRoot{background:#fff;color:#000}}
+#shell{display:grid;grid-template-columns:216px minmax(0,1fr);min-height:100vh}
+#sideHost{background:#12262c;color:#c9d6da;padding:12px 10px;position:sticky;top:0;height:100vh;overflow:auto;scrollbar-width:thin}
+#mainHost{min-width:0;background:var(--bg)}
+#topHost{display:flex;gap:10px;align-items:center;background:var(--card);border-bottom:1px solid var(--line);padding:9px 18px;position:sticky;top:0;z-index:30}
+#pageHost{padding:18px;max-width:1360px;min-height:60vh}
+#pricingBar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--card);border-bottom:1px solid var(--line);padding:9px 18px}
+#pricingHost{background:var(--bg);min-height:80vh}
+.inPricing #topHost{position:static}
+.pricing .brand,.pricing details.catalog,.inServer .pricing #bApi{display:none}
+#erpToast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#12262c;color:#fff;padding:10px 16px;border-radius:10px;z-index:200;max-width:min(92vw,680px);opacity:0;transition:opacity .2s;pointer-events:none;font:14px/1.5 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}
+#erpToast.on{opacity:1}
+#shell[hidden],#pageHost[hidden],#pricingHost[hidden],#pricingBar[hidden],#loginHost[hidden]{display:none}
+.erpdoc{display:none}
+@media print{.erpdoc{display:block;font:11pt/1.5 "Microsoft YaHei",sans-serif;color:#000}.erpdoc table{width:100%;border-collapse:collapse}.erpdoc td,.erpdoc th{border:1px solid #999;padding:4pt 6pt;text-align:left}.erpdoc .r{text-align:right}.erpdoc .kv{display:grid;grid-template-columns:repeat(4,1fr);gap:4pt}.erpdoc .kv span{display:block;font-size:9pt;color:#444}.erpdoc svg{width:100%;height:auto;max-height:90mm}.erpdoc button{display:none}.erpdoc h2{text-align:center;font-size:16pt}.erpdoc .chip{border:0}}
+@media(max-width:860px){
+  #shell{display:block}
+  #sideHost{position:fixed;inset:0 auto 0 0;width:260px;z-index:60;transform:translateX(-102%);transition:transform .2s;height:100dvh}
+  .menuOpen #sideHost{transform:none;box-shadow:0 0 0 100vmax #0b1a1f88}
+  #topHost{padding:8px 10px;gap:6px}#pageHost{padding:12px 12px 90px}#pricingBar{padding:8px 10px}
+  #erpToast{bottom:84px}
+  .inPricing .fab{bottom:76px!important}
+}

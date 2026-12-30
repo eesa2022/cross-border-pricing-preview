@@ -358,7 +358,7 @@ materials 提取有依据的面料、涂层、可见辅料及工艺线索，区�
   async function readDimensions(file) {
     if (!isImage(file)) throw new Error('本地识别请上传英文尺寸截图');
     if (location.protocol === 'file:') throw new Error('请使用线上网页或扫码服务打开本地识别');
-    const url = name => new URL('ocr/'+name, document.baseURI).href;
+    const url = name => new URL((g.PRICING_OCR||'ocr/')+name, document.baseURI).href;
     library ||= new Promise((resolve,reject)=>{
       const script=document.createElement('script');
       script.src=url('tesseract.min.js');

@@ -32,15 +32,17 @@ function taskDo(id, v = {}) {
 function taskCancel(id) { if (!guard('scan')) return; const t = byId('whTasks', id); if (t.status !== '待办') return; t.status = '已取消'; log('库内任务', t.no + ' 取消', false); say('已取消'); return true; }
 
 /* ============ 盘点 ============ */
-function countNew(lines) {
-  if (!guard('count.new')) return; if (DB.counts.some((c) => c.status === '待审批')) return say('还有一张盘点单没审批'); const all = (lines || []).filter((l) => mat(l.mat) && l.real !== '' && Number.isFinite(+l.real) && +l.real >= 0).map((l) => ({ mat: l.mat, book: mat(l.mat).stock, real: r2(+l.real) })); if (!all.length) return say('请填写实盘数量'); const diff = all.filter((l) => Math.abs(l.real - l.book) > EPS);
-  const c = { id: newId('ct'), no: no('CT'), date: today(), by: ME, lines: diff, all: all.length, status: diff.length ? '待审批' : '账实相符' }; DB.counts.unshift(c); log('盘点', `${c.no} 盘 ${all.length} 项，差异 ${diff.length} 项`, !diff.length); say(diff.length ? '盘出 ' + diff.length + ' 项差异，等老板或财务审批后才调账' : '账实相符'); return c;
+/* opening=true 是启用系统时录期初库存：只能录没有任何出入库的物料，差额进实收资本，不影响利润 */
+function countNew(lines, opening) {
+  if (!guard('count.new')) return; if (DB.counts.some((c) => c.status === '待审批')) return say('还有一张盘点单没审批'); const all = (lines || []).filter((l) => mat(l.mat) && l.real !== '' && Number.isFinite(+l.real) && +l.real >= 0).map((l) => ({ mat: l.mat, book: mat(l.mat).stock, real: r2(+l.real) })); if (!all.length) return say('请填写实盘数量'); if (opening) { const bad = all.find((l) => DB.moves.some((x) => x.mat === l.mat)); if (bad) return say(mat(bad.mat).name + ' 已有出入库记录，不能再录期初，请走普通盘点'); } const diff = all.filter((l) => Math.abs(l.real - l.book) > EPS);
+  const c = { id: newId('ct'), no: no('CT'), date: today(), by: ME, lines: diff, all: all.length, opening: !!opening, status: diff.length ? '待审批' : '账实相符' }; DB.counts.unshift(c); log('盘点', `${c.no} 盘 ${all.length} 项，差异 ${diff.length} 项`, !diff.length); say(diff.length ? '盘出 ' + diff.length + ' 项差异，等老板或财务审批后才调账' : '账实相符'); return c;
 }
 function countOk(id) {
   if (!guard('count.ok')) return; const c = byId('counts', id); if (c.status !== '待审批') return; if (c.by === ME) return deny('count.ok', '不能审批自己录入的盘点');
   /* 盘点到审批之间可能有出入库，按差异数调整，不直接改成实盘数 */
   const bad = c.lines.find((l) => mat(l.mat).stock + l.real - l.book < -EPS); if (bad) return say(mat(bad.mat).name + ' 盘点后又有出库，差异已对不上，请驳回重盘');
-  c.lines.forEach((l) => { const m = mat(l.mat), d = r2(l.real - l.book), v = r2(Math.abs(d) * m.price); if (d > 0) { stockIn(m, d, v, '盘盈', c.no, Object.keys(m.locs)[0]); voucher('盘盈 ' + m.name, acct(m), '管理费用', v, c.no); } else { const a = stockOut(m, -d, '盘亏', c.no); voucher('盘亏 ' + m.name, '管理费用', acct(m), a, c.no); } });
+  const other = c.opening ? '实收资本' : '管理费用';
+  c.lines.forEach((l) => { const m = mat(l.mat), d = r2(l.real - l.book), v = r2(Math.abs(d) * m.price); if (d > 0) { stockIn(m, d, v, c.opening ? '期初' : '盘盈', c.no, Object.keys(m.locs)[0]); voucher((c.opening ? '期初库存 ' : '盘盈 ') + m.name, acct(m), other, v, c.no); } else { const a = stockOut(m, -d, '盘亏', c.no); voucher('盘亏 ' + m.name, '管理费用', acct(m), a, c.no); } });
   const hit = [...new Set(c.lines.flatMap((l) => unreserve(mat(l.mat))))]; waiting().forEach(mrp); c.status = '已调整'; c.ok = ME; log('盘点', c.no + ' 差异已审批并调账' + (hit.length ? '，' + hit.join('、') + ' 因盘亏退回备料' : '')); say('已按实盘调整库存并生成凭证' + (hit.length ? '；' + hit.join('、') + ' 物料不足，已退回备料并重新算料' : '')); return true;
 }
 function countNo(id) { if (!guard('count.ok')) return; const c = byId('counts', id); if (c.status !== '待审批') return; c.status = '已驳回'; c.ok = ME; log('盘点', c.no + ' 驳回，需要重盘', false); say('已驳回'); return true; }
